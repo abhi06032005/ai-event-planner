@@ -222,6 +222,18 @@ export function Workspace() {
       ]
     : [];
   const nextField = fields.findIndex(field => !field.value);
+  const needsDetails = !busy && !current && !!draft && nextField >= 0;
+  const capturedCount = fields.filter(field => !!field.value).length;
+  const liveSections = ["budget", "schedule", "checklist"] as const;
+  const liveSteps = [
+    {label: "Brief", ready: !!partialDraft?.overview, active: !partialDraft?.overview},
+    ...liveSections.map(section => {
+      const recent = activity.findLast(item => item.section === section);
+      const revising = recent?.kind === "revision" || (recent?.kind === "started" && recent.status === "revising") || recent?.kind === "issue";
+      return {label: section === "checklist" ? "Tasks" : section === "budget" ? "Budget" : "Schedule", ready: !!partialDraft?.[section] && !revising, active: !!recent && (recent.kind === "started" || revising)};
+    }),
+    {label: "Audit", ready: partialDraft?.status === "approved", active: latest?.agent === "auditor"},
+  ];
 
   const micButtonLabel = isListening
     ? "Stop & send"
@@ -347,7 +359,25 @@ export function Workspace() {
               </div>
             )}
 
-            {latestAssistantTurn?.tools && latestAssistantTurn.tools.length > 0 && (
+            {(busy || (!current && draft)) && (
+              <div className="live-plan-strip" aria-label={busy ? "Live planning progress" : "Event requirements progress"}>
+                <div className="live-plan-heading">
+                  <span className={`live-indicator ${busy ? "is-running" : ""}`} aria-hidden="true"/>
+                  <strong>{busy ? "Planning live" : needsDetails ? `Waiting for ${fields[nextField].label.toLowerCase()}` : "Ready to generate"}</strong>
+                  <small>{busy ? `${liveSteps.filter(step => step.ready).length} of 5 sections ready` : `${capturedCount} of 4 details captured`}</small>
+                </div>
+                <ol className="live-plan-track">
+                  {(busy ? liveSteps : fields.map((field, i) => ({label: field.label, ready: !!field.value, active: i === nextField}))).map(step => (
+                    <li key={step.label} data-state={step.ready ? "done" : step.active ? "active" : "waiting"}>
+                      <span className="live-plan-rail"><i/></span><span>{step.ready && <Check size={11}/>} {step.label}</span>
+                    </li>
+                  ))}
+                </ol>
+                {needsDetails && <div className="live-plan-next"><span>Say the missing detail or fill it below to continue.</span><button type="button" onClick={() => {const target = document.getElementById(`draft-${fields[nextField].label.toLowerCase()}`); target?.scrollIntoView({block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"}); target?.focus({preventScroll: true});}}>Fill {fields[nextField].label.toLowerCase()} <ArrowRight size={13}/></button></div>}
+              </div>
+            )}
+
+            {!busy && !needsDetails && latestAssistantTurn?.tools && latestAssistantTurn.tools.length > 0 && (
               <div className="inline-tools">
                 {latestAssistantTurn.tools.map(tool => (
                   <span key={tool.id} className={`inline-tool-pill tool-${tool.status}`}>
@@ -455,12 +485,6 @@ export function Workspace() {
         )}
 
         {busy && (
-          <div className="voice-followup no-print">
-            <AgentPanel activity={activity} busy={busy} cancel={cancelActiveWork}/>
-          </div>
-        )}
-
-        {busy && (
           <section className="card panel voice-followup partial-preview no-print" aria-live="polite">
             <div className="panel-heading">
               <div>
@@ -488,7 +512,7 @@ export function Workspace() {
               </li>
               <li className={partialDraft?.audit ? (partialDraft.audit.approved ? "step-done" : "step-revising") : partialDraft?.checklist ? "step-active" : ""}>
                 <strong>5. Devil’s Advocate</strong>
-                <small>{partialDraft?.audit ? (partialDraft.audit.approved ? "Approved!" : `${partialDraft.audit.issues.length} fix(es) sent back`) : "Waiting to audit…"}</small>
+                <small>{partialDraft?.audit ? (partialDraft.audit.approved ? "Approved!" : `${(partialDraft.validationIssues?.length ?? 0) + partialDraft.audit.issues.length} finding(s) to review`) : "Waiting to audit…"}</small>
               </li>
             </ol>
             {partialDraft?.requirements && (
@@ -501,7 +525,7 @@ export function Workspace() {
             )}
             {partialDraft?.overview && <div className="partial-overview"><h3>Overview</h3><p>{partialDraft.overview}</p></div>}
             <div className="partial-grid">
-              <div className={`partial-card ${partialDraft?.budget ? "partial-ready" : "partial-pending"}`}>
+              <div className={`partial-card ${partialDraft?.budget ? "partial-ready" : "partial-pending"} ${liveSteps[1].active ? "live-preview-active" : ""}`}>
                 <h3>Budget allocation</h3>
                 {partialDraft?.budget ? (
                   <ul className="bullets">
@@ -511,7 +535,7 @@ export function Workspace() {
                   </ul>
                 ) : <p className="muted">Workhorse is calculating itemized splits…</p>}
               </div>
-              <div className={`partial-card ${partialDraft?.schedule ? "partial-ready" : "partial-pending"}`}>
+              <div className={`partial-card ${partialDraft?.schedule ? "partial-ready" : "partial-pending"} ${liveSteps[2].active ? "live-preview-active" : ""}`}>
                 <h3>Day-of schedule</h3>
                 {partialDraft?.schedule ? (
                   <ul className="bullets">
@@ -521,7 +545,7 @@ export function Workspace() {
                   </ul>
                 ) : <p className="muted">Workhorse is building timeline slots…</p>}
               </div>
-              <div className={`partial-card ${partialDraft?.checklist ? "partial-ready" : "partial-pending"}`}>
+              <div className={`partial-card ${partialDraft?.checklist ? "partial-ready" : "partial-pending"} ${liveSteps[3].active ? "live-preview-active" : ""}`}>
                 <h3>Checklist &amp; vendors</h3>
                 {partialDraft?.checklist ? (
                   <ul className="bullets">
@@ -530,13 +554,19 @@ export function Workspace() {
                 ) : <p className="muted">Waiting for schedule IDs…</p>}
               </div>
             </div>
-            {partialDraft?.audit && !partialDraft.audit.approved && partialDraft.audit.issues.length > 0 && (
+            {partialDraft?.audit && !partialDraft.audit.approved && (partialDraft.audit.issues.length + (partialDraft.validationIssues?.length ?? 0)) > 0 && (
               <div className="notice error">
-                <strong>Devil’s Advocate flagged {partialDraft.audit.issues.length} issue(s) — sending back to Workhorse:</strong>
-                <ul className="bullets">{partialDraft.audit.issues.slice(0, 3).map((issue, i) => <li key={i}>{issue.explanation}</li>)}</ul>
+                <strong>Devil’s Advocate flagged {partialDraft.audit.issues.length + (partialDraft.validationIssues?.length ?? 0)} finding(s):</strong>
+                <ul className="bullets">{[...(partialDraft.validationIssues ?? []), ...partialDraft.audit.issues].slice(0, 3).map((issue, i) => <li key={i}>{issue.explanation}</li>)}</ul>
               </div>
             )}
           </section>
+        )}
+
+        {busy && (
+          <div className="voice-followup no-print">
+            <AgentPanel activity={activity} busy={busy} cancel={cancelActiveWork}/>
+          </div>
         )}
 
         {proposal && current && (
@@ -653,7 +683,7 @@ export function Workspace() {
             )}
 
             {draft && (
-              <section className="card panel voice-followup draft-panel no-print" aria-label="Interactive plan details">
+              <section className="card panel voice-followup draft-panel no-print" aria-label="Interactive plan details" inert={busy}>
                 <div className="voice-section-heading">
                   <div>
                     <h2>Plan details</h2>

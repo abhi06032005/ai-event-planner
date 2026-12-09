@@ -539,3 +539,38 @@ body { font-family: "Segoe UI Variable", "Aptos", "Segoe UI", system-ui, sans-se
 .partial-ready { border-color: #4f7736 !important; animation: settle-in .25s ease-out both; }
 .partial-pending { opacity: 0.72; }
 @media (max-width: 780px) { .build-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Live progress follows stream events, not simulated percentages. */
+.live-plan-strip{margin:16px 0;padding:13px 14px;border:1px solid #59446f;border-radius:15px;background:#171421b8;max-width:100%;box-sizing:border-box}
+.live-plan-heading{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:#f1e8ff;font-size:13px}
+.live-plan-heading small{margin-left:auto;color:#c4b7d5;font-size:11px}
+.live-indicator{width:9px;height:9px;border-radius:50%;background:#d0abff;flex:none}
+.live-indicator.is-running{background:#c7fa58;animation:live-signal 1.4s ease-in-out infinite}
+.live-plan-track{display:flex;gap:7px;list-style:none;padding:0;margin:11px 0 0}
+.live-plan-track li{flex:1;min-width:0;color:#b5a9c9;font-size:11px;display:grid;gap:5px}
+.live-plan-track li>span:last-child{display:flex;align-items:center;gap:2px;overflow-wrap:anywhere}
+.live-plan-rail{height:5px;border-radius:5px;background:#41354e;overflow:hidden;position:relative}
+.live-plan-rail i{display:block;height:100%;border-radius:5px}
+.live-plan-track li[data-state=done]{color:#d7ff92}
+.live-plan-track li[data-state=done] i{background:#b8ee64}
+.live-plan-track li[data-state=active]{color:#f0dfff}
+.live-plan-track li[data-state=active] .live-plan-rail{background:#533b73}
+.live-plan-track li[data-state=active] i{width:55%;background:linear-gradient(90deg,#805ac0,#e0baff);animation:live-sweep 1.5s ease-in-out infinite}
+.live-plan-next{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:12px;font-size:12px;color:#d2c5e4}
+.live-plan-next button{display:inline-flex;align-items:center;gap:6px;color:#e0baff;border:1px solid #765a9b;border-radius:9px;padding:7px 10px;background:#332346;cursor:pointer}
+.live-preview-active{border-color:#a982ed!important;animation:live-outline 1.8s ease-in-out infinite}
+.live-activity-window{margin-top:15px;padding:12px 14px;background:#1e192b;border:1px solid #473956;border-radius:13px}
+.live-activity-window h3{font-size:14px;display:flex;justify-content:space-between;margin:0 0 8px;color:#f0e5ff}
+.live-activity-window h3 span{font-size:11px;color:#b9afd0;font-weight:400}
+.live-activity-window ol{padding:0;margin:0;list-style:none}
+.live-activity-window li{display:grid;grid-template-columns:9px minmax(0,1fr) auto;align-items:start;gap:10px;padding:9px 0;border-top:1px solid #3c334c;font-size:12px;animation:live-entry .25s ease-out}
+.live-activity-window li p{margin:3px 0 0;color:#cec1e1;overflow-wrap:anywhere}
+.live-activity-window time{font-size:10px;color:#b8aacb}
+.live-activity-dot{background:#bba3f1;width:7px;height:7px;border-radius:50%;margin-top:4px}
+.live-activity-dot[data-status=completed]{background:#c7fa58}
+.live-activity-dot[data-status=failed],.live-activity-dot[data-status=rejected]{background:#ffb580}
+@keyframes live-signal{50%{box-shadow:0 0 0 6px #c7fa5820}}
+@keyframes live-sweep{0%{transform:translateX(-100%)}100%{transform:translateX(190%)}}
+@keyframes live-outline{50%{box-shadow:0 0 16px #a982ed30}}
+@keyframes live-entry{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){.live-indicator,.live-plan-rail i,.live-preview-active,.live-activity-window li{animation:none!important}}

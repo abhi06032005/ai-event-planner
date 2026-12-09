@@ -40,6 +40,10 @@ export function AgentPanel({activity, busy, cancel}: {activity: Activity[]; busy
     </div>}
     <div className={`feedback ${busy && snapshot?.status === "revising" ? "feedback-active" : ""}`}><RotateCcw size={14}/> Audit findings loop back to Workhorse.</div>
     {busy && cancel && <div className="activity-head"><button className="text-button" onClick={cancel}>Cancel run</button></div>}
+    {busy && activity.length > 0 && <div className="live-activity-window" role="log" aria-label="Latest agent actions" aria-live="polite">
+      <h3>Live activity <span>{activity.length} updates</span></h3>
+      <ol>{activity.slice(-4).reverse().map((item, index) => <li key={`${item.at}-${item.message}-${index}`}><span className="live-activity-dot" data-status={item.status}/><div><strong>{personas[item.agent].name}</strong><p>{item.message}</p></div><time dateTime={item.at} suppressHydrationWarning>{new Date(item.at).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"})}</time></li>)}</ol>
+    </div>}
     {activity.length > 0 && <details className="line-details activity-details">
       <summary>Agent execution details ({activity.length})</summary>
       <ol className="activity" role="log" aria-label="Agent activity" aria-live="polite">
