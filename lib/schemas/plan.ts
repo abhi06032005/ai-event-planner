@@ -112,5 +112,16 @@ export type RecordedExpense = z.infer<typeof Expense>;
 export type Task = z.infer<typeof DelegatedTask>;
 export type Sections = Pick<Plan, Section>;
 
-export type StreamEvent = {type: "activity"; activity: Activity} | {type: "result"; plan: Plan} | {type: "error"; message: string};
+export type PartialSectionUpdate =
+  | {section: "brief"; data: {requirements: Requirements; overview: string; assumptions: string[]; risks: Plan["risks"]; tasks: Plan["tasks"]}}
+  | {section: "budget"; data: Plan["budget"]}
+  | {section: "schedule"; data: Plan["schedule"]}
+  | {section: "checklist"; data: Plan["checklist"]}
+  | {section: "audit"; data: {audit: Plan["audit"]; validationIssues: Plan["validationIssues"]; status: Plan["status"]}};
+
+export type StreamEvent =
+  | {type: "activity"; activity: Activity}
+  | {type: "partial"; partial: PartialSectionUpdate}
+  | {type: "result"; plan: Plan}
+  | {type: "error"; message: string};
 

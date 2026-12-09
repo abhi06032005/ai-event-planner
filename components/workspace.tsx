@@ -6,13 +6,12 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AgentPanel } from "./agents/activity";
 import { Mascot } from "./agents/mascot";
 import { agentGreeting, agentIds, personas, type AgentId } from "./agents/personas";
+import { useAssistant } from "./assistant/assistant-provider";
 import { Dashboard, PlanDiff, type Tab } from "./dashboard/dashboard";
 import { EventForm } from "./planner/event-form";
-import { useEvents } from "./use-events";
 import { useSpeech } from "./voice/use-speech";
 import { useRecording } from "./voice/use-recording";
-import { requestPlan } from "@/lib/orchestration/stream";
-import { ChecklistItem, EventRequirements, Expense, ReplanRequest, ScheduleItem, validRequirements, type Activity, type Plan, type Replan, type Requirements } from "@/lib/schemas/plan";
+import { ChecklistItem, EventRequirements, Expense, ReplanRequest, ScheduleItem, validRequirements, type Plan, type Replan, type Requirements } from "@/lib/schemas/plan";
 import { exportEvent, replacePlan, type LocalEvent } from "@/lib/storage/events";
 import { dateLabel, localDate, money } from "@/lib/utils/format";
 import { validatePlan } from "@/lib/validation/plan";
@@ -33,15 +32,28 @@ const normalize = (text: string) => text.trim().replace(/[.?!]+$/, "").toLowerCa
 type Turn = {role: "assistant" | "user"; text: string; agent?: AgentId};
 
 export function Workspace() {
-  const store = useEvents();
-  const {events, active, select, save, remove, ready} = store;
-  const current = events.find(event => event.id === active);
-  const [screen, setScreen] = useState<"new" | "events">("new");
-  const [tab, setTab] = useState<Tab>("Overview");
-  const [activity, setActivity] = useState<Activity[]>([]);
-  const log = useRef<Activity[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
+  const {
+    eventsStore: store,
+    currentEvent: current,
+    screen,
+    setScreen,
+    tab,
+    setTab,
+    draft,
+    setDraft,
+    proposal,
+    setProposal,
+    busy,
+    activity,
+    setActivity,
+    partialDraft,
+    notice,
+    setNotice,
+    runMultiAgentPlan,
+    cancelActiveWork,
+    sendAssistantText,
+  } = useAssistant();
+  const {events, select, save, remove, ready} = store;
   const [reply, setReply] = useState<string>(opening);
   const [speaker, setSpeaker] = useState<AgentId>("mastermind");
   const [heard, setHeard] = useState("");
@@ -50,10 +62,7 @@ export function Workspace() {
   const [help, setHelp] = useState(false);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [recordingDraft, setRecordingDraft] = useState(false);
-  const [draft, setDraft] = useState<Partial<Requirements>>();
-  const [proposal, setProposal] = useState<{id: string; plan: Plan; activity: Activity[]}>();
   const [confirm, setConfirm] = useState<{message: string; action: () => void}>();
-  const controller = useRef<AbortController | null>(null);
   const commandInput = useRef<HTMLInputElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
   const voice = useSpeech(onCommand);
@@ -79,45 +88,35 @@ export function Workspace() {
   }
 
   async function run(payload: {requirements: Requirements; today: string} | Replan) {
-    if (controller.current) return;
-    const request = new AbortController();
-    controller.current = request;
-    log.current = [];
-    setNotice(""); setActivity([]); setBusy(true);
+    if (busy) return;
     say("I’ll get the crew. You can say cancel planning at any time.");
     const greeted = new Set<AgentId>();
-    try {
-      return await requestPlan(payload, item => {
-        log.current = [...log.current, item].slice(-200);
-        setActivity(log.current);
-        const greeting = agentGreeting(item);
-        if (greeting && !greeted.has(item.agent)) {
-          greeted.add(item.agent);
-          addTurn("assistant", greeting, item.agent);
-          voice.speak(greeting, {...personas[item.agent].voice, onlyWhenQuiet: true});
-        }
-      }, request.signal);
-    } catch (error) {
-      const message = request.signal.aborted ? "Planning stopped." : error instanceof Error ? error.message : "Planning failed.";
-      setNotice(message);
-      say(message);
-    } finally {controller.current = null; setBusy(false);}
+    const result = await runMultiAgentPlan(payload, item => {
+      const greeting = agentGreeting(item);
+      if (greeting && !greeted.has(item.agent)) {
+        greeted.add(item.agent);
+        addTurn("assistant", greeting, item.agent);
+        voice.speak(greeting, {...personas[item.agent].voice, onlyWhenQuiet: true});
+      }
+    });
+    if (!result.plan && notice) say(notice);
+    return result.plan;
   }
 
   async function generate(requirements: Requirements) {
-    const plan = await run({requirements, today: localDate()});
-    if (!plan) return;
+    const result = await runMultiAgentPlan({requirements, today: localDate()});
+    if (!result.plan) return;
     const id = crypto.randomUUID();
-    save({id, name: requirements.name || requirements.type, plan, expenses: [], versions: [], activity: log.current});
+    save({id, name: requirements.name || requirements.type, plan: result.plan, expenses: [], versions: [], activity: result.activity});
     select(id);
     setDraft(undefined);
     setTab("Overview");
-    say(plan.status === "approved" ? "You’ve got my stamp! Your plan is ready. Say show budget, show schedule, or show checklist." :
+    say(result.plan.status === "approved" ? "You’ve got my stamp! Your plan is ready. Say show budget, show schedule, or show checklist." :
       "I left a few notes on your plan. Say show risks to hear what still needs attention.", "auditor");
   }
 
   function open(event?: LocalEvent) {
-    if (controller.current) return;
+    if (busy) return;
     select(event?.id);
     setDraft(undefined); setProposal(undefined); setConfirm(undefined);
     setNotice(""); setActivity([]); setTab("Overview");
@@ -125,7 +124,7 @@ export function Workspace() {
   }
 
   function navigate(next: "new" | "events") {
-    if (controller.current) return;
+    if (busy) return;
     open();
     setScreen(next);
     say(next === "new" ? opening : events.length ? "Say open followed by an event name. " + events.slice(0, 5).map(event => event.name).join(", ") + "." : "You don't have saved events yet. Say plan an event to start.");
@@ -227,11 +226,12 @@ export function Workspace() {
   async function propose(event: LocalEvent, request: string) {
     const input = ReplanRequest.safeParse({previous: event.plan, request, expenses: event.expenses, changes: {}, today: localDate()});
     if (!input.success) {say("Describe a change to your event."); return;}
-    const plan = await run(input.data);
-    if (!plan) return;
-    setProposal({id: event.id, plan, activity: log.current});
-    say("The proposal is ready for " + plan.requirements.guests + " guests, with a budget of " + money(plan.requirements.budget, plan.requirements.currency) +
-      (plan.status === "approved" ? ". " : ". Some findings need review. ") + "Say accept changes or cancel.");
+    say("I’ll get the crew. You can say cancel planning at any time.");
+    const result = await runMultiAgentPlan(input.data);
+    if (!result.plan) return;
+    setProposal({id: event.id, plan: result.plan, activity: result.activity});
+    say("The proposal is ready for " + result.plan.requirements.guests + " guests, with a budget of " + money(result.plan.requirements.budget, result.plan.requirements.currency) +
+      (result.plan.status === "approved" ? ". " : ". Some findings need review. ") + "Say accept changes or cancel.");
   }
 
   function accept() {
@@ -340,8 +340,8 @@ export function Workspace() {
     setHeard(text);
     addTurn("user", text);
     if (command === "stop listening") {voice.stop(); setReply("Microphone off."); return;}
-    if (controller.current) {
-      if (/^(cancel|stop)( planning| run)?$/.test(command)) controller.current.abort();
+    if (busy) {
+      if (/^(cancel|stop)( planning| run)?$/.test(command)) cancelActiveWork();
       else say("The agents are still working. Say cancel planning to stop.");
       return;
     }
@@ -400,7 +400,7 @@ export function Workspace() {
     }
     const parsed = starterDetails(text);
     if (parsed.type && !current) {stage(parsed); return;}
-    say("I didn't recognize that command. Say what can I say to hear some options.");
+    void sendAssistantText(text);
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -477,14 +477,27 @@ export function Workspace() {
       </section>
       {engaged && !current && <div className="session-strip no-print">
         <div className="session-state"><span className={voice.enabled || recording.status === "recording" ? "mic-active" : ""}/><strong>{phaseLabel}</strong><small>{voice.interim || (busy ? latest?.message : undefined) || (draft && nextField >= 0 ? "Next · " + fields[nextField].label : draft ? "Ready to generate" : reply)}</small></div>
-        {busy && <button className="text-button stop-run" onClick={() => controller.current?.abort()}>Stop run</button>}
+        {busy && <button className="text-button stop-run" onClick={cancelActiveWork}>Stop run</button>}
         <button className="voice-icon" aria-label={voice.enabled ? "Pause microphone" : "Resume microphone"} disabled={recording.status !== "idle"} onClick={voice.toggle}>{voice.enabled ? <MicOff size={17}/> : <Mic size={17}/>}</button>
       </div>}
       {confirm && <section className="card panel voice-followup no-print"><p>{confirm.message}</p><div className="actions"><button className="button primary" onClick={() => onCommand("confirm")}>Confirm</button><button className="button outline" onClick={() => onCommand("cancel")}>Cancel</button></div></section>}
       {help && <section className="card panel voice-followup no-print"><h2>Voice commands</h2>
         <ul className="voice-help"><li>{example}</li><li>“Open Garden Birthday” or “show my events”</li><li>“Show budget”, “show schedule”, or “show checklist”</li><li>“Add expense deposit for five hundred”</li><li>“Complete task confirm menu”</li><li>“Add activity lunch from 12 PM to 1 PM”</li><li>“What if we invite fifty more guests?”</li><li>“Export plan”, “print plan”, or “stop listening”</li></ul>
       </section>}
-      {busy && <div className="voice-followup no-print"><AgentPanel activity={activity} busy cancel={() => controller.current?.abort()}/></div>}
+      {busy && <div className="voice-followup no-print"><AgentPanel activity={activity} busy cancel={cancelActiveWork}/></div>}
+      {busy && partialDraft && <section className="card panel voice-followup partial-preview no-print" aria-live="polite">
+        <div className="panel-heading"><h2>Live partial results</h2><span className="status working">Streaming</span></div>
+        {partialDraft.overview && <p>{partialDraft.overview}</p>}
+        <div className="partial-grid">
+          {partialDraft.budget && <div className="partial-card"><h3>Budget draft</h3><ul className="bullets">{partialDraft.budget.categories.map(c => <li key={c.id}>{c.name}: {money(c.total, partialDraft.requirements?.currency ?? "INR")}</li>)}</ul></div>}
+          {partialDraft.schedule && <div className="partial-card"><h3>Schedule draft</h3><ul className="bullets">{partialDraft.schedule.items.slice(0, 5).map(s => <li key={s.id}>{s.start.slice(11)}–{s.end.slice(11)} · {s.title}</li>)}</ul></div>}
+          {partialDraft.checklist && <div className="partial-card"><h3>Checklist draft</h3><ul className="bullets">{partialDraft.checklist.items.slice(0, 5).map(t => <li key={t.id}>{t.title}</li>)}</ul></div>}
+        </div>
+        {partialDraft.audit && !partialDraft.audit.approved && partialDraft.audit.issues.length > 0 && <div className="notice error">
+          <strong>Devil’s Advocate flagged {partialDraft.audit.issues.length} issue(s) for Workhorse correction:</strong>
+          <ul className="bullets">{partialDraft.audit.issues.slice(0, 3).map((issue, i) => <li key={i}>{issue.explanation}</li>)}</ul>
+        </div>}
+      </section>}
       {proposal && current && <section className="card panel voice-followup no-print"><h2>Review proposed changes</h2><PlanDiff before={current.plan} after={proposal.plan}/><div className="actions"><button className="button primary" onClick={accept}>Accept changes</button><button className="button outline" onClick={() => onCommand("cancel")}>Cancel</button></div></section>}
       {current ? <div className="voice-followup" inert={busy || !!proposal || !!confirm}><Dashboard key={current.id} event={current} busy={busy || !!proposal} tab={tab} setTab={setTab} activity={busy ? [] : visibleActivity}
         update={event => {
@@ -498,7 +511,7 @@ export function Workspace() {
           if (plan) say(plan.status === "approved" ? "Checks passed! Give the proposal a look before applying it." :
             "I flagged a few details for review. Have a look at the proposal before applying it.", "auditor");
           return plan;
-        }} cancel={() => controller.current?.abort()}/></div>
+        }} cancel={cancelActiveWork}/></div>
       : screen === "events" ? <section className="saved-section no-print"><div className="voice-section-heading"><h2>Saved events</h2><span>{events.length} {events.length === 1 ? "plan" : "plans"}</span></div>
         {events.length ? <div className="voice-saved">{events.map(event => <button className="card saved" key={event.id} onClick={() => open(event)}><span className="tile"><CalendarDays size={18}/></span><span><strong>{event.name}</strong><small>{dateLabel(event.plan.requirements.date)} · {event.plan.requirements.guests} guests</small></span><ChevronRight size={17}/></button>)}</div> :
           <div className="card empty"><FolderOpen size={24}/><p>{ready ? "No saved plans yet." : "Opening your workspace…"}</p><button className="button primary" onClick={() => onCommand("plan an event")}>Start a plan</button></div>}
@@ -523,7 +536,7 @@ export function Workspace() {
       </>}
       {engaged && current && <div className="session-strip session-strip-bottom no-print">
         <div className="session-state"><span className={voice.enabled || recording.status === "recording" ? "mic-active" : ""}/><strong>{phaseLabel}</strong><small>{voice.interim || (busy ? latest?.message : undefined) || reply}</small></div>
-        {busy && <button className="text-button stop-run" onClick={() => controller.current?.abort()}>Stop run</button>}
+        {busy && <button className="text-button stop-run" onClick={cancelActiveWork}>Stop run</button>}
         <button className="voice-icon" aria-label={voice.enabled ? "Pause microphone" : "Resume microphone"} disabled={recording.status !== "idle"} onClick={voice.toggle}>{voice.enabled ? <MicOff size={17}/> : <Mic size={17}/>}</button>
       </div>}
       {turns.length > 0 && <details className="card panel voice-followup conversation no-print"><summary>Conversation <ChevronDown size={16}/></summary><div ref={transcript} className="conversation-turns">

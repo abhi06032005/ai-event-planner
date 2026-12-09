@@ -10,6 +10,21 @@ function minimum(value: string | undefined, fallback: number) {
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
+export function tryTakeGeminiSlot(): boolean {
+  const perMinute = minimum(process.env.GEMINI_REQUESTS_PER_MINUTE, 5);
+  const perDay = minimum(process.env.GEMINI_REQUESTS_PER_DAY, Infinity);
+  const state = shared.eventPilotQuota ??= {starts: [], day: "", used: 0};
+  const now = Date.now();
+  const day = pacific.format(now);
+  if (day !== state.day) {state.day = day; state.used = 0;}
+  if (state.used >= perDay) return false;
+  state.starts = state.starts.filter(start => now - start < 60_000);
+  if (state.starts.length >= perMinute) return false;
+  state.starts.push(now);
+  state.used++;
+  return true;
+}
+
 export async function takeGeminiSlot(signal: AbortSignal, onWait?: () => void) {
   const perMinute = minimum(process.env.GEMINI_REQUESTS_PER_MINUTE, 5);
   const perDay = minimum(process.env.GEMINI_REQUESTS_PER_DAY, Infinity);

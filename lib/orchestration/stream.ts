@@ -1,9 +1,10 @@
-import { AgentActivity, EventPlan, type Activity, type Plan, type Replan, type Requirements } from "../schemas/plan";
+import { AgentActivity, EventPlan, type Activity, type PartialSectionUpdate, type Plan, type Replan, type Requirements } from "../schemas/plan";
 
 export async function requestPlan(
   payload: {requirements: Requirements; today: string} | Replan,
   onActivity: (activity: Activity) => void,
   signal: AbortSignal,
+  onPartial?: (partial: PartialSectionUpdate) => void,
 ): Promise<Plan> {
   const response = await fetch("/api/plan", {method: "POST", signal,
     headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)});
@@ -27,6 +28,7 @@ export async function requestPlan(
         if (!line.trim()) continue;
         const event = JSON.parse(line);
         if (event.type === "activity") onActivity(AgentActivity.parse(event.activity));
+        if (event.type === "partial" && event.partial) onPartial?.(event.partial as PartialSectionUpdate);
         if (event.type === "result") plan = EventPlan.parse(event.plan);
         if (event.type === "error") throw new Error(event.message);
       }

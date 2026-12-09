@@ -38,10 +38,10 @@ export function BudgetManager({event, update}: {event: LocalEvent; update: Updat
           {categories.map((category, index) => <Cell key={category.id} fill={colors[index % colors.length]}/>)}
         </Pie><Tooltip formatter={value => money(Number(value), currency)}/></PieChart>
       </ResponsiveContainer></div> : <p className="muted">There are no budget allocations to chart.</p>}
-      <dl className="metric-list"><div><dt>Actual spending</dt><dd>{money(actual, currency)}</dd></div><div><dt>Remaining budget</dt><dd className={actual > plan.requirements.budget ? "danger" : ""}>{money(plan.requirements.budget - actual, currency)}</dd></div><div><dt>Contingency reserve</dt><dd>{money(reserve, currency)}</dd></div></dl>
+      <dl className="metric-list"><div><dt>Actual spending</dt><dd>{money(actual, currency)}</dd></div><div><dt>Remaining budget</dt><dd data-highlight-id="budget-remaining" className={actual > plan.requirements.budget ? "danger" : ""}>{money(plan.requirements.budget - actual, currency)}</dd></div><div><dt>Contingency reserve</dt><dd>{money(reserve, currency)}</dd></div></dl>
       {categories.map((category, index) => {
         const spent = expenses.filter(item => item.categoryId === category.id).reduce((sum, item) => sum + item.amount, 0);
-        return <details className="line-details" key={category.id}><summary><span className="legend-dot" style={{background: colors[index % colors.length]}}/> {category.name} <span>{money(category.total, currency)}</span></summary>
+        return <details className="line-details" key={category.id} data-highlight-id={`budget-cat-${category.id}`}><summary><span className="legend-dot" style={{background: colors[index % colors.length]}}/> {category.name} <span>{money(category.total, currency)}</span></summary>
           <p className={spent > category.total ? "danger" : "muted"}>Actual {money(spent, currency)}{spent > category.total && " · Over allocation"}</p>
           <ul>{category.items.map(item => <li key={item.id}>{item.name} <span>{money(item.cost, currency)}</span></li>)}</ul>
         </details>;
@@ -58,7 +58,7 @@ export function BudgetManager({event, update}: {event: LocalEvent; update: Updat
         </div><div className="actions"><button className="button primary">Save expense</button><button type="button" className="button outline" onClick={() => setEditing(null)}>Cancel</button></div>
       </form>}
       {expenses.length === 0 && <p className="muted">No expenses recorded.</p>}
-      <ul className="rows">{expenses.map(item => <li key={item.id}><div><strong>{item.name}</strong><small>{item.date} · {categories.find(category => category.id === item.categoryId)?.name ?? (item.categoryId ? "Previous allocation" : "Unassigned")}</small></div><strong>{money(item.amount, currency)}</strong>
+      <ul className="rows">{expenses.map(item => <li key={item.id} data-highlight-id={`expense-${item.id}`}><div><strong>{item.name}</strong><small>{item.date} · {categories.find(category => category.id === item.categoryId)?.name ?? (item.categoryId ? "Previous allocation" : "Unassigned")}</small></div><strong>{money(item.amount, currency)}</strong>
         <button className="icon-button" aria-label={`Edit ${item.name}`} onClick={() => {setError(""); setEditing(item.id);}}><Pencil size={16}/></button>
         <button className="icon-button" aria-label={`Delete ${item.name}`} onClick={() => {if (window.confirm(`Delete expense “${item.name}”?`)) update({...event, expenses: expenses.filter(expense => expense.id !== item.id)});}}><Trash2 size={16}/></button></li>)}</ul>
     </section>
@@ -140,7 +140,7 @@ export function TimelineManager({plan, update, mode}: {plan: Plan; update: (plan
       </div><div className="actions"><button className="button primary">{isSchedule ? "Save activity" : "Save task"}</button><button type="button" className="button outline" onClick={() => setEditing(null)}>Cancel</button></div>
     </form>}
     {visible.length === 0 && <p className="muted">No {isSchedule ? "activities" : "tasks"} to display.</p>}
-    <ol className="rows timeline">{visible.map(item => <li key={item.id}>
+    <ol className="rows timeline">{visible.map(item => <li key={item.id} data-highlight-id={isSchedule ? `schedule-item-${item.id}` : `task-item-${item.id}`}>
       {"start" in item ? <div className="time-block"><strong>{item.start.slice(11)}–{item.end.slice(11)}</strong><small>{Math.round((Date.parse(item.end + "Z") - Date.parse(item.start + "Z")) / 60000)} min</small></div> :
         <input type="checkbox" aria-label={`Complete ${item.title}`} checked={item.completed} onChange={e => update({...plan, checklist: {...plan.checklist, items: plan.checklist.items.map(row => row.id === item.id ? {...row, completed: e.target.checked} : row)}})}/>}
       <div><strong>{item.title} {item.locked && <LockKeyhole className="inline-icon" size={13}/>}</strong>

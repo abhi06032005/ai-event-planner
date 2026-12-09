@@ -2,7 +2,7 @@ import { audit } from "../agents/auditor";
 import { PlanningError, type Model } from "../agents/gemini";
 import { delegate, redelegate } from "../agents/mastermind";
 import { execute } from "../agents/workhorse";
-import { EventPlan, validRequirements, type Activity, type Issue, type Plan, type Replan, type Requirements, type Section, type Sections, type Task } from "../schemas/plan";
+import { EventPlan, validRequirements, type Activity, type Issue, type PartialSectionUpdate, type Plan, type Replan, type Requirements, type Section, type Sections, type Task } from "../schemas/plan";
 import { dependencyErrors, validatePlan } from "../validation/plan";
 
 type RunInput = {requirements: Requirements; today: string; replan?: Replan};
@@ -51,7 +51,13 @@ function summarize(before: Sections, after: Sections, section: Section) {
   ];
 }
 
-export async function runPlanner(model: Model, input: RunInput, emit: Emit, signal: AbortSignal): Promise<Plan> {
+export async function runPlanner(
+  model: Model,
+  input: RunInput,
+  emit: Emit,
+  signal: AbortSignal,
+  onPartial?: (partial: PartialSectionUpdate) => void,
+): Promise<Plan> {
   const update = (agent: Activity["agent"], status: Activity["status"], kind: Activity["kind"], message: string, section?: Section) =>
     emit({agent, status, kind, message, section, at: new Date().toISOString()});
   const {today, replan} = input;
@@ -74,6 +80,7 @@ export async function runPlanner(model: Model, input: RunInput, emit: Emit, sign
   }
 
   for (const task of tasks) update("mastermind", "working", "assigned", task.description, task.section);
+  onPartial?.({section: "brief", data: {requirements, overview: brief.overview, assumptions: brief.assumptions, risks: brief.risks, tasks}});
   update("mastermind", "completed", "completed", tasks.length ? "Delegation complete." : "The existing sections can be retained for this change.");
 
   const state: Partial<Sections> = previous ? {budget: previous.budget, schedule: previous.schedule, checklist: previous.checklist} : {};
@@ -91,8 +98,10 @@ export async function runPlanner(model: Model, input: RunInput, emit: Emit, sign
           task, requirements, today, context: state, assumptions: brief.assumptions,
           issues: issues.filter(issue => issue.section === section), commitments,
         });
+        const delivered = keepCommitments(section, output, previous);
         update("workhorse", correcting ? "revising" : "working", correcting ? "revised" : "completed", `${names[section]} section delivered.`, section);
-        return {section, output: keepCommitments(section, output, previous), id: task.id};
+        onPartial?.({section, data: delivered} as PartialSectionUpdate);
+        return {section, output: delivered, id: task.id};
       }));
       for (const result of results) {
         Object.assign(state, {[result.section]: result.output});
@@ -155,6 +164,7 @@ export async function runPlanner(model: Model, input: RunInput, emit: Emit, sign
       revisions, version: (previous?.version ?? 0) + 1,
       status: approved ? "approved" : "needs-review", createdAt: new Date().toISOString(),
     });
+    onPartial?.({section: "audit", data: {audit: plan.audit, validationIssues: plan.validationIssues, status: plan.status}});
     if (approved) {
       update("auditor", "completed", "finalized", "The audit and deterministic checks passed.");
       return plan;

@@ -78,7 +78,7 @@ export async function POST(request: Request) {
         const plan = await runPlanner(model, {requirements, today, replan: replan.data}, activity => {
           lastAgent = activity.agent;
           send({type: "activity", activity});
-        }, signal);
+        }, signal, partial => send({type: "partial", partial}));
         send({type: "result", plan});
       } catch (cause) {
         if (!signal.aborted && !(cause instanceof PlanningError)) console.error("Planning failed", cause instanceof Error ? cause.name : "Unknown error");

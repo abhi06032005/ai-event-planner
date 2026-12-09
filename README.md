@@ -48,8 +48,8 @@ flowchart LR
     UI -->|Session cookie| Storage["GET/POST /api/events -> Prisma + SQLite / libSQL"]
 ```
 
-- **Streaming Multi-Agent Workspace (`app/api/plan/route.ts`, `lib/orchestration/planner.ts`):** Emits newline-delimited JSON (`activity` and `result` events) so the UI highlights active agent mascots, section states, and handoffs in real time with cancellation and a 270s deadline.
-- **Voice-First + Form Workspace (`components/workspace.tsx`, `components/planner/event-form.tsx`):** Supports live Web Speech API command loops, a 15-second recorded audio fallback transcribed via Gemini (`POST /api/voice`), typed commands, and an accessible Event Form with one-click sample presets.
+- **Voice-First + Floating Autonomous Assistant (`components/assistant/`, `components/workspace.tsx`, `components/planner/event-form.tsx`):** Provides a globally accessible floating voice orb (`Alt+V` or `Ctrl+Shift+Space`) across all pages powered by **Groq Whisper (`whisper-large-v3-turbo`)**, real microphone `AnalyserNode` waveform & silence detection (VAD), structured LLM tool calling across 17 application tools (`/api/assistant`), animated tool-call cards with auto-navigation & `.ai-highlight` focus pulses, multilingual `SpeechSynthesis` responses with mic echo suppression, undo history, and an accessible Event Form with one-click presets.
+- **Streaming Multi-Agent Workspace (`app/api/plan/route.ts`, `lib/orchestration/planner.ts`):** Emits newline-delimited JSON (`activity`, `partial`, and `result` events) so the UI renders partial Mastermind briefs, Workhorse budgets/schedules/checklists, and Devil's Advocate findings in real time with cancellation and a 270s deadline.
 - **Interactive Dashboard (`components/dashboard/dashboard.tsx`, `components/dashboard/management.tsx`):** Tracks budget vs. actual expenses (Recharts pie chart + itemized actuals), editable schedule & checklist with lock toggles, vendor briefs, version history restoration (up to 8 snapshots), JSON export, and Print/PDF view.
 - **Persistence & Concurrency (`app/api/events/route.ts`, `prisma/schema.prisma`):** Stores plans, expenses, versions, and agent activity per anonymous `httpOnly` `Strict` session cookie (SHA-256 hashed owner ID) with optimistic revision checking (`409 Conflict` on stale tab writes).
 
@@ -108,6 +108,8 @@ Open `http://localhost:3000` (or `http://localhost:3000/example` for the static 
 | `GEMINI_MODEL` | Gemini model supporting structured JSON output (default `gemini-3.5-flash-lite`). |
 | `GEMINI_REQUESTS_PER_MINUTE` | Shared per-process request budget (default `5`). |
 | `GEMINI_REQUESTS_PER_DAY` | Optional daily budget resetting at midnight Pacific time. |
+| `GROQ_API_KEY` | Groq API key read only on the server for Whisper STT and tool-calling fallback. |
+| `GROQ_WHISPER_MODEL` | Groq Whisper model (default `whisper-large-v3-turbo`). |
 | `DATABASE_URL` | Defaults to `file:./.eventpilot.db` locally; use `libsql://...` for Vercel. |
 | `DATABASE_AUTH_TOKEN` | Token for hosted libSQL / Turso database. |
 

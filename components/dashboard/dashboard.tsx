@@ -136,20 +136,20 @@ export function Dashboard({event, update, remove, replan, busy, activity, cancel
       {feedback && <p className="notice" role="status">{feedback}</p>}
       {tab === "Overview" && <>
         <div className="stats">
-          <div className="card stat"><CalendarDays size={19}/><span>Event countdown</span><strong>{days > 0 ? `${days} days` : days === 0 ? "Today" : "Event passed"}</strong></div>
-          <div className="card stat"><Wallet size={19}/><span>Total budget</span><strong>{money(requirements.budget, requirements.currency)}</strong><small>{money(Math.round(requirements.budget / requirements.guests), requirements.currency)} per guest</small></div>
-          <div className="card stat"><Users size={19}/><span>Guest count</span><strong>{requirements.guests.toLocaleString()}</strong></div>
-          <div className="card stat"><ClipboardList size={19}/><span>Tasks complete</span><strong>{completed}/{plan.checklist.items.length}</strong><progress value={progress} max={100} aria-label="Checklist completion"/></div>
+          <div className="card stat" data-highlight-id="stat-date"><CalendarDays size={19}/><span>Event countdown</span><strong>{days > 0 ? `${days} days` : days === 0 ? "Today" : "Event passed"}</strong></div>
+          <div className="card stat" data-highlight-id="stat-budget"><Wallet size={19}/><span>Total budget</span><strong>{money(requirements.budget, requirements.currency)}</strong><small>{money(Math.round(requirements.budget / requirements.guests), requirements.currency)} per guest</small></div>
+          <div className="card stat" data-highlight-id="stat-guests"><Users size={19}/><span>Guest count</span><strong>{requirements.guests.toLocaleString()}</strong></div>
+          <div className="card stat" data-highlight-id="stat-tasks"><ClipboardList size={19}/><span>Tasks complete</span><strong>{completed}/{plan.checklist.items.length}</strong><progress value={progress} max={100} aria-label="Checklist completion"/></div>
         </div>
         <div className="dashboard-grid"><section className="card panel"><h2>Event overview</h2><p>{plan.overview}</p>{plan.assumptions.length > 0 && <><h3>Planning assumptions</h3><ul className="bullets">{plan.assumptions.map((note, index) => <li key={index}>{note}</li>)}</ul></>}</section>
-          <section className="card panel"><h2>Risks requiring attention</h2><Findings plan={plan}/></section></div>
+          <section className="card panel" data-highlight-id="audit-findings"><h2>Risks requiring attention</h2><Findings plan={plan}/></section></div>
         {activity.length > 0 && <div className="overview-agents"><AgentPanel activity={activity} busy={busy} cancel={cancel}/></div>}
       </>}
       {tab === "Budget" && <BudgetManager event={event} update={update}/>}
       {tab === "Schedule" && <TimelineManager key="schedule" plan={plan} update={editPlan} mode="schedule"/>}
       {tab === "Checklist" && <TimelineManager key="checklist" plan={plan} update={editPlan} mode="checklist"/>}
       {tab === "Risks & audit" && <><div className="dashboard-grid">
-        <section className="card panel"><div className="panel-heading"><h2>Audit results</h2><Status plan={plan}/></div><Findings plan={plan}/></section>
+        <section className="card panel" data-highlight-id="audit-findings"><div className="panel-heading"><h2>Audit results</h2><Status plan={plan}/></div><Findings plan={plan}/></section>
         <section className="card panel"><h2>Revision history</h2>
           {event.versions.length === 0 && <p className="muted">No earlier plan versions are saved.</p>}
           {event.versions.map((version, index) => <div className="version" key={`${version.createdAt}-${index}`}><span>Version {version.version} · {dateLabel(version.createdAt)}</span><button className="button outline" onClick={() => restore(version)}>Restore</button></div>)}

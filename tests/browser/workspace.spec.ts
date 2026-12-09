@@ -245,5 +245,81 @@ test("read-only /example showcase renders verified approved run", async ({page})
   await expect(page.getByText("Approved", {exact: true})).toBeVisible();
   await expect(page.getByText("₹65,000", {exact: true})).toBeVisible();
   await expect(page.getByRole("log", {name: "Agent activity"})).toContainText("The audit and deterministic checks passed.");
+  await expect(page.getByRole("button", {name: "Open voice assistant"})).toBeVisible();
+});
+
+test("V2 floating voice assistant executes Hinglish budget redistribution, undo, confirmation, and persists after reload", async ({page}) => {
+  const multiPlan = fixture();
+  multiPlan.budget = {
+    categories: [
+      {id: "food", name: "Food", total: 3_000_000, contingency: false, items: [{id: "f1", name: "Catering", cost: 3_000_000}]},
+      {id: "decor", name: "Decoration", total: 2_000_000, contingency: false, items: [{id: "d1", name: "Decor", cost: 2_000_000}]},
+    ],
+  };
+  await page.addInitScript(events => {
+    if (localStorage.getItem("eventpilot.events.v1") === null) {
+      localStorage.setItem("eventpilot.events.v1", JSON.stringify(events));
+    }
+    Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+      value: async () => { throw Object.assign(new Error("Permission denied"), {name: "NotAllowedError"}); },
+    });
+  }, [{id: "v2-event", name: birthday.name, plan: multiPlan, versions: [], expenses: []}]);
+
+  await page.route("**/api/assistant", async route => {
+    const body = route.request().postDataJSON();
+    const msg = String(body.message).toLowerCase();
+    if (msg.includes("badhao")) {
+      await route.fulfill({json: {
+        mode: "tools",
+        language: "hinglish",
+        provider: "groq",
+        toolCalls: [{name: "redistribute_budget", args: {fromCategory: "decoration", toCategory: "food", amount: 5000}}],
+      }});
+      return;
+    }
+    if (msg.includes("undo")) {
+      await route.fulfill({json: {
+        mode: "tools",
+        language: "en",
+        provider: "gemini",
+        toolCalls: [{name: "undo_last_change", args: {steps: 1}}],
+      }});
+      return;
+    }
+    await route.fulfill({json: {
+      mode: "tools",
+      language: "en",
+      provider: "gemini",
+      toolCalls: [{name: "complete_task", args: {taskTitle: "confirm menu", completed: true}}],
+    }});
+  });
+
+  await page.goto("/");
+  await expect(page.getByText("Database connected")).toBeVisible();
+  await page.getByRole("navigation", {name: "Workspace"}).getByRole("button", {name: /Saved events/}).click();
+  await page.getByRole("button", {name: /Garden Birthday/}).click();
+
+  await page.getByRole("button", {name: "Open voice assistant"}).click();
+  await page.getByRole("button", {name: "Start voice command"}).click();
+  await expect(page.getByRole("region", {name: "Voice assistant conversation"}).getByRole("alert")).toContainText("Allow microphone access");
+
+  const input = page.getByRole("textbox", {name: "Assistant text input"});
+  await input.fill("Food ka budget 5000 badhao aur decoration ka kam karo");
+  await page.getByRole("button", {name: "Submit assistant text"}).click();
+  await expect(page.locator(".vf-tool-card")).toContainText("redistribute_budget");
+  await expect(page.locator('[data-highlight-id="budget-cat-food"]')).toContainText("₹35,000");
+
+  await page.reload();
+  await page.getByRole("button", {name: "Budget", exact: true}).click();
+  await expect(page.locator('[data-highlight-id="budget-cat-food"]')).toContainText("₹35,000");
+
+  await page.getByRole("button", {name: "Open voice assistant"}).click();
+  await input.fill("Food ka budget 5000 badhao aur decoration ka kam karo");
+  await page.getByRole("button", {name: "Submit assistant text"}).click();
+  await expect(page.locator('[data-highlight-id="budget-cat-food"]')).toContainText("₹40,000");
+
+  await input.fill("Undo the last change");
+  await page.getByRole("button", {name: "Submit assistant text"}).click();
+  await expect(page.locator('[data-highlight-id="budget-cat-food"]')).toContainText("₹35,000");
 });
 
