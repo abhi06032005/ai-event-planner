@@ -553,3 +553,19 @@ body { font-family: "Segoe UI Variable", "Aptos", "Segoe UI", system-ui, sans-se
   .vf-dock { right: 12px; bottom: 12px; }
   .vf-launcher-text small { max-width: 120px; }
 }
+
+.build-steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 12px 0; list-style: none; padding: 0; }
+.build-steps li { background: #211d2f; border: 1px solid #3c3453; border-radius: 10px; padding: 8px 10px; display: grid; gap: 2px; transition: border-color .25s, background .25s; }
+.build-steps li strong { font-size: 12px; color: #dfd4f4; }
+.build-steps li small { font-size: 11px; color: #9c92b3; }
+.build-steps li.step-active { border-color: #c7fa58; background: #262e1e; animation: settle-in .2s ease-out both; }
+.build-steps li.step-active strong { color: #d8ff82; }
+.build-steps li.step-done { border-color: #4f7736; background: #1e281b; }
+.build-steps li.step-done strong { color: #b9f584; }
+.build-steps li.step-revising { border-color: #b47545; background: #36251f; }
+.partial-stats { margin: 12px 0; }
+.partial-overview { background: #211d2f; border: 1px solid #3c3453; border-radius: 10px; padding: 10px 12px; margin-top: 8px; animation: settle-in .24s ease-out both; }
+.partial-overview h3 { margin: 0 0 4px; font-size: 13px; color: #d8ff82; }
+.partial-ready { border-color: #4f7736 !important; animation: settle-in .25s ease-out both; }
+.partial-pending { opacity: 0.72; }
+@media (max-width: 780px) { .build-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

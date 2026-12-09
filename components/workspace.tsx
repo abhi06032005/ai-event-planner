@@ -520,16 +520,44 @@ export function Workspace() {
         <ul className="voice-help"><li>{example}</li><li>“Open Garden Birthday” or “show my events”</li><li>“Show budget”, “show schedule”, or “show checklist”</li><li>“Add expense deposit for five hundred”</li><li>“Complete task confirm menu”</li><li>“Add activity lunch from 12 PM to 1 PM”</li><li>“What if we invite fifty more guests?”</li><li>“Export plan”, “print plan”, or “stop listening”</li></ul>
       </section>}
       {busy && <div className="voice-followup no-print"><AgentPanel activity={activity} busy cancel={cancelActiveWork}/></div>}
-      {busy && partialDraft && <section className="card panel voice-followup partial-preview no-print" aria-live="polite">
-        <div className="panel-heading"><h2>Live partial results</h2><span className="status working">Streaming</span></div>
-        {partialDraft.overview && <p>{partialDraft.overview}</p>}
-        <div className="partial-grid">
-          {partialDraft.budget && <div className="partial-card"><h3>Budget draft</h3><ul className="bullets">{partialDraft.budget.categories.map(c => <li key={c.id}>{c.name}: {money(c.total, partialDraft.requirements?.currency ?? "INR")}</li>)}</ul></div>}
-          {partialDraft.schedule && <div className="partial-card"><h3>Schedule draft</h3><ul className="bullets">{partialDraft.schedule.items.slice(0, 5).map(s => <li key={s.id}>{s.start.slice(11)}–{s.end.slice(11)} · {s.title}</li>)}</ul></div>}
-          {partialDraft.checklist && <div className="partial-card"><h3>Checklist draft</h3><ul className="bullets">{partialDraft.checklist.items.slice(0, 5).map(t => <li key={t.id}>{t.title}</li>)}</ul></div>}
+      {busy && <section className="card panel voice-followup partial-preview no-print" aria-live="polite">
+        <div className="panel-heading">
+          <div>
+            <h2>{partialDraft?.requirements ? `${partialDraft.requirements.name || partialDraft.requirements.type} — Building live` : "Building your event plan step by step"}</h2>
+            <p className="muted">Watch each AI agent construct and verify your dashboard in real time.</p>
+          </div>
+          <span className="status working">Live build</span>
         </div>
-        {partialDraft.audit && !partialDraft.audit.approved && partialDraft.audit.issues.length > 0 && <div className="notice error">
-          <strong>Devil’s Advocate flagged {partialDraft.audit.issues.length} issue(s) for Workhorse correction:</strong>
+        <ol className="build-steps">
+          <li className={partialDraft?.overview ? "step-done" : "step-active"}><strong>1. Mastermind</strong><small>{partialDraft?.overview ? "Brief & tasks ready" : "Assessing & delegating…"}</small></li>
+          <li className={partialDraft?.budget ? "step-done" : partialDraft?.overview ? "step-active" : ""}><strong>2. Budget split</strong><small>{partialDraft?.budget ? `${partialDraft.budget.categories.length} categories` : "Allocating costs…"}</small></li>
+          <li className={partialDraft?.schedule ? "step-done" : partialDraft?.overview ? "step-active" : ""}><strong>3. Schedule</strong><small>{partialDraft?.schedule ? `${partialDraft.schedule.items.length} activities` : "Sequencing day-of…"}</small></li>
+          <li className={partialDraft?.checklist ? "step-done" : partialDraft?.schedule ? "step-active" : ""}><strong>4. Checklist</strong><small>{partialDraft?.checklist ? `${partialDraft.checklist.items.length} tasks` : "Linking prerequisites…"}</small></li>
+          <li className={partialDraft?.audit ? (partialDraft.audit.approved ? "step-done" : "step-revising") : partialDraft?.checklist ? "step-active" : ""}><strong>5. Devil’s Advocate</strong><small>{partialDraft?.audit ? (partialDraft.audit.approved ? "Approved!" : `${partialDraft.audit.issues.length} fix(es) sent back`) : "Waiting to audit…"}</small></li>
+        </ol>
+        {partialDraft?.requirements && <div className="stats partial-stats">
+          <div className="card stat"><span>Event</span><strong>{partialDraft.requirements.type}</strong><small>{partialDraft.requirements.date}</small></div>
+          <div className="card stat"><span>Total budget</span><strong>{money(partialDraft.requirements.budget, partialDraft.requirements.currency)}</strong></div>
+          <div className="card stat"><span>Guests</span><strong>{partialDraft.requirements.guests.toLocaleString()}</strong></div>
+          <div className="card stat"><span>Tasks drafted</span><strong>{partialDraft.checklist ? partialDraft.checklist.items.length : "…"}</strong></div>
+        </div>}
+        {partialDraft?.overview && <div className="partial-overview"><h3>Overview</h3><p>{partialDraft.overview}</p></div>}
+        <div className="partial-grid">
+          <div className={`partial-card ${partialDraft?.budget ? "partial-ready" : "partial-pending"}`}>
+            <h3>Budget allocation</h3>
+            {partialDraft?.budget ? <ul className="bullets">{partialDraft.budget.categories.map(c => <li key={c.id}>{c.name}: <strong>{money(c.total, partialDraft.requirements?.currency ?? "INR")}</strong></li>)}</ul> : <p className="muted">Workhorse is calculating itemized splits…</p>}
+          </div>
+          <div className={`partial-card ${partialDraft?.schedule ? "partial-ready" : "partial-pending"}`}>
+            <h3>Day-of schedule</h3>
+            {partialDraft?.schedule ? <ul className="bullets">{partialDraft.schedule.items.slice(0, 6).map(s => <li key={s.id}><strong>{s.start.slice(11)}–{s.end.slice(11)}</strong> · {s.title}</li>)}</ul> : <p className="muted">Workhorse is building timeline slots…</p>}
+          </div>
+          <div className={`partial-card ${partialDraft?.checklist ? "partial-ready" : "partial-pending"}`}>
+            <h3>Checklist &amp; vendors</h3>
+            {partialDraft?.checklist ? <ul className="bullets">{partialDraft.checklist.items.slice(0, 6).map(t => <li key={t.id}>{t.title}</li>)}</ul> : <p className="muted">Waiting for schedule IDs…</p>}
+          </div>
+        </div>
+        {partialDraft?.audit && !partialDraft.audit.approved && partialDraft.audit.issues.length > 0 && <div className="notice error">
+          <strong>Devil’s Advocate flagged {partialDraft.audit.issues.length} issue(s) — sending back to Workhorse:</strong>
           <ul className="bullets">{partialDraft.audit.issues.slice(0, 3).map((issue, i) => <li key={i}>{issue.explanation}</li>)}</ul>
         </div>}
       </section>}
