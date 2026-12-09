@@ -85,7 +85,8 @@ export function starterDetails(phrase: string): Partial<Requirements> {
     phrase.match(/\bon\s+(.+?)(?=\s+(?:for|with|budget|and)\b|$)/i)?.[1];
   const guestPhrase = phrase.match(/\b(?:for|with)\s+([\w ,.-]+?)\s+(?:guests|people|participants)\b/i)?.[1] ??
     phrase.match(/\b([\d,]+)\s+(?:guests|people|participants)\b/i)?.[1];
-  const budgetPhrase = phrase.match(/\b(?:budget(?: of| is| at)?|under|spend)\s+([₹$€£\w, .-]+?)(?=\s+(?:for|with|on|in)\b|[!?;]|$)/i)?.[1]?.replace(/\.$/, "");
+  const reverseBudget = phrase.match(/(?:₹\s*)?([\d,]+(?:\.\d{1,2})?)\s*(?:rs\.?|rupees?|inr)?\s*(?:total\s+)?budget\b/i)?.[1];
+  const budgetPhrase = reverseBudget ?? phrase.match(/\b(?:budget(?: of| is| at)?|under|spend)\s+([₹$€£\w, .-]+?)(?=\s+(?:for|with|on|in)\b|[!?;]|$)/i)?.[1]?.replace(/\.$/, "");
   const count = guestPhrase ? spokenNumber(guestPhrase) : NaN;
   const budget = budgetPhrase ? spokenAmount(budgetPhrase) : NaN;
   const currency = currencies.find(code => new RegExp(`\\b${code}\\b`, "i").test(phrase))
@@ -94,3 +95,15 @@ export function starterDetails(phrase: string): Partial<Requirements> {
   return {...(type && {type}), ...(date && {date}), ...(count > 0 && {guests: count}), ...(budget > 0 && {budget}), ...(currency && {currency})};
 }
 
+
+/** Capture obvious intake fields locally; ambiguous or operational commands stay with the assistant. */
+export function intakeDetails(phrase: string, draft?: Partial<Requirements>, today = localDate()): Partial<Requirements> | undefined {
+  const text = phrase.trim();
+  if (/\b(?:not|don't|dont|cancel|delete|show|open|undo|example|instead of)\b/i.test(text)) return undefined;
+  const parsed = starterDetails(text);
+  const standaloneDate = draft && !draft.date ? spokenDate(text, today) : "";
+  if (standaloneDate) return {date: standaloneDate};
+  if (!draft && (!parsed.type || (!parsed.guests && !parsed.budget && !parsed.date))) return undefined;
+  if (!Object.keys(parsed).length) return undefined;
+  return parsed;
+}

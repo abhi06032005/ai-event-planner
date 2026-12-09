@@ -23,7 +23,7 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AgentPanel } from "./agents/activity";
 import { Mascot } from "./agents/mascot";
 import { agentGreeting, agentIds, personas, type AgentId } from "./agents/personas";
@@ -246,6 +246,15 @@ export function Workspace() {
       ]
     : [];
   const nextField = fields.findIndex(field => !field.value);
+  const intakeVisible = !!draft && !current && !busy;
+  const compactWorkspace = !!current || !!draft || isBusyState;
+  const livePanelRef = useRef<HTMLElement>(null);
+  const intakePanelRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const target = busy ? livePanelRef.current : intakeVisible ? intakePanelRef.current : null;
+    if (!target || target.getBoundingClientRect().top < window.innerHeight * .65) return;
+    target.scrollIntoView({block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
+  }, [busy, intakeVisible]);
   const needsDetails = !busy && !current && !!draft && nextField >= 0;
   const capturedCount = fields.filter(field => !!field.value).length;
   const liveSections = ["budget", "schedule", "checklist"] as const;
@@ -265,121 +274,11 @@ export function Workspace() {
       ? "Voice update"
       : "Start speaking";
 
-  return (
-    <div className="voice-app">
-      <a className="skip-link no-print" href="#main-content">Skip to main content</a>
-      <header className="voice-top no-print">
-        <button className="voice-brand" onClick={() => navigate("new")} disabled={busy}>
-          <span><AudioLines size={22}/></span> EventPilot<span className="brand-ai">AI</span>
-        </button>
-        <nav aria-label="Workspace">
-          <Link className="voice-nav nav-hide-sm" href="/example" aria-label="Live example">
-            <Sparkles size={16}/> <span>Live example</span>
-          </Link>
-          <button className="voice-nav" onClick={() => navigate("events")} disabled={busy}>
-            <FolderOpen size={17}/> <span>Saved events{events.length ? ` (${events.length})` : ""}</span>
-          </button>
-          <button className="voice-nav voice-nav-bright" aria-label="New plan" onClick={() => navigate("new")} disabled={busy}>
-            <Plus size={17}/> <span>New plan</span>
-          </button>
-          {user ? (
-            <button
-              className="voice-nav nav-hide-sm"
-              aria-label={`Sign out (${user.username})`}
-              onClick={() => void logout()}
-              disabled={busy || authBusy}
-              title={`Signed in as @${user.username} — click to sign out`}
-            >
-              <LogOut size={16}/> <span>@{user.username}</span>
-            </button>
-          ) : (
-            <button
-              className="voice-nav nav-hide-sm"
-              aria-label="Sign in"
-              aria-expanded={authOpen}
-              onClick={() => {setAuthError(""); setAuthMode("login"); setAuthOpen(v => !v);}}
-              disabled={busy}
-            >
-              <LogIn size={16}/> <span>Sign in</span>
-            </button>
-          )}
-        </nav>
-      </header>
-
-      <main id="main-content" className="voice-page">
-        {authOpen && !user && (
-          <section className="card panel auth-card no-print" aria-label="Account sign in">
-            <div className="panel-heading">
-              <div>
-                <h2>{authMode === "login" ? "Sign in to your workspace" : "Create your account"}</h2>
-                <p className="muted">Save events under your own private username &amp; password.</p>
-              </div>
-              <div className="update-tools">
-                <button
-                  type="button"
-                  className={`vf-pill-btn ${authMode === "login" ? "active" : ""}`}
-                  onClick={() => {setAuthMode("login"); setAuthError("");}}
-                >
-                  Sign in
-                </button>
-                <button
-                  type="button"
-                  className={`vf-pill-btn ${authMode === "register" ? "active" : ""}`}
-                  onClick={() => {setAuthMode("register"); setAuthError("");}}
-                >
-                  Create account
-                </button>
-                <button type="button" className="icon-button" aria-label="Close sign in" onClick={() => setAuthOpen(false)}>
-                  <X size={16}/>
-                </button>
-              </div>
-            </div>
-            <form className="auth-form" onSubmit={submitAuth}>
-              <label>
-                <span><User size={13}/> Username</span>
-                <input
-                  aria-label="Username"
-                  autoComplete="username"
-                  required
-                  minLength={3}
-                  maxLength={32}
-                  value={authUsername}
-                  onChange={e => setAuthUsername(e.target.value)}
-                  placeholder="e.g. abhi_dev"
-                />
-              </label>
-              <label>
-                <span>Password</span>
-                <input
-                  aria-label="Password"
-                  type="password"
-                  autoComplete={authMode === "login" ? "current-password" : "new-password"}
-                  required
-                  minLength={6}
-                  maxLength={100}
-                  value={authPassword}
-                  onChange={e => setAuthPassword(e.target.value)}
-                  placeholder="Minimum 6 characters"
-                />
-              </label>
-              <button type="submit" className="button primary" disabled={authBusy}>
-                {authBusy ? "Please wait…" : authMode === "login" ? "Sign in" : "Create account"}
-              </button>
-            </form>
-            {authError && <p className="voice-error" role="alert">{authError}</p>}
-          </section>
-        )}
-        {store.error && (
-          <div className="notice error no-print" role="alert">
-            {store.error} <button className="text-button" onClick={store.retry}>Retry</button>
-          </div>
-        )}
-        {notice && <div className="notice error no-print" role="alert">{notice}</div>}
-
-        <section
+  const voicePanel = (
+    <section
           aria-label="Voice assistant"
           data-agent={featuredAgent}
-          className={`voice-hero no-print ${current ? "update-bar " : screen === "events" ? "compact-voice " : ""}state-${heroClassPhase}${recording.speechDetected || isListening ? " speech-detected" : ""}`}
+          className={`voice-hero no-print ${current ? "update-bar " : screen === "events" ? "compact-voice " : ""}${compactWorkspace ? "workspace-compact " : ""}state-${heroClassPhase}${recording.speechDetected || isListening ? " speech-detected" : ""}`}
         >
           <div className="voice-copy">
             <div className="update-head-row">
@@ -432,7 +331,7 @@ export function Workspace() {
             </div>
 
             {!current && screen !== "events" ? (
-              <h1>Plan out <em>loud.</em></h1>
+              <h1>{busy ? <>Building your <em>plan.</em></> : draft ? <>Your event <em>brief.</em></> : <>Plan out <em>loud.</em></>}</h1>
             ) : current ? (
               <h2 className="update-title">Voice &amp; AI Updates</h2>
             ) : (
@@ -566,7 +465,7 @@ export function Workspace() {
             )}
           </div>
 
-          {!current && (
+          {!compactWorkspace && !current && (
             <div className="orb-wrap mascot-stage" aria-hidden="true">
               <div className="orb-grid"/><div className="orb-ring ring-outer"/><div className="orb-ring ring-inner"/>
               <div className="orb-dot dot-a"/><div className="orb-dot dot-b"/>
@@ -577,6 +476,120 @@ export function Workspace() {
             </div>
           )}
         </section>
+  );
+
+  return (
+    <div className="voice-app">
+      <a className="skip-link no-print" href="#main-content">Skip to main content</a>
+      <header className="voice-top no-print">
+        <button className="voice-brand" onClick={() => navigate("new")} disabled={busy}>
+          <span><AudioLines size={22}/></span> EventPilot<span className="brand-ai">AI</span>
+        </button>
+        <nav aria-label="Workspace">
+          <Link className="voice-nav nav-hide-sm" href="/example" aria-label="Live example">
+            <Sparkles size={16}/> <span>Live example</span>
+          </Link>
+          <button className="voice-nav" onClick={() => navigate("events")} disabled={busy}>
+            <FolderOpen size={17}/> <span>Saved events{events.length ? ` (${events.length})` : ""}</span>
+          </button>
+          <button className="voice-nav voice-nav-bright" aria-label="New plan" onClick={() => navigate("new")} disabled={busy}>
+            <Plus size={17}/> <span>New plan</span>
+          </button>
+          {user ? (
+            <button
+              className="voice-nav nav-hide-sm"
+              aria-label={`Sign out (${user.username})`}
+              onClick={() => void logout()}
+              disabled={busy || authBusy}
+              title={`Signed in as @${user.username} — click to sign out`}
+            >
+              <LogOut size={16}/> <span>@{user.username}</span>
+            </button>
+          ) : (
+            <button
+              className="voice-nav nav-hide-sm"
+              aria-label="Sign in"
+              aria-expanded={authOpen}
+              onClick={() => {setAuthError(""); setAuthMode("login"); setAuthOpen(v => !v);}}
+              disabled={busy}
+            >
+              <LogIn size={16}/> <span>Sign in</span>
+            </button>
+          )}
+        </nav>
+      </header>
+
+      <main id="main-content" className="voice-page">
+        {authOpen && !user && (
+          <section className="card panel auth-card no-print" aria-label="Account sign in">
+            <div className="panel-heading">
+              <div>
+                <h2>{authMode === "login" ? "Sign in to your workspace" : "Create your account"}</h2>
+                <p className="muted">Save events under your own private username &amp; password.</p>
+              </div>
+              <div className="update-tools">
+                <button
+                  type="button"
+                  className={`vf-pill-btn ${authMode === "login" ? "active" : ""}`}
+                  onClick={() => {setAuthMode("login"); setAuthError("");}}
+                >
+                  Sign in
+                </button>
+                <button
+                  type="button"
+                  className={`vf-pill-btn ${authMode === "register" ? "active" : ""}`}
+                  onClick={() => {setAuthMode("register"); setAuthError("");}}
+                >
+                  Create account
+                </button>
+                <button type="button" className="icon-button" aria-label="Close sign in" onClick={() => setAuthOpen(false)}>
+                  <X size={16}/>
+                </button>
+              </div>
+            </div>
+            <form className="auth-form" onSubmit={submitAuth}>
+              <label>
+                <span><User size={13}/> Username</span>
+                <input
+                  aria-label="Username"
+                  autoComplete="username"
+                  required
+                  minLength={3}
+                  maxLength={32}
+                  value={authUsername}
+                  onChange={e => setAuthUsername(e.target.value)}
+                  placeholder="e.g. abhi_dev"
+                />
+              </label>
+              <label>
+                <span>Password</span>
+                <input
+                  aria-label="Password"
+                  type="password"
+                  autoComplete={authMode === "login" ? "current-password" : "new-password"}
+                  required
+                  minLength={6}
+                  maxLength={100}
+                  value={authPassword}
+                  onChange={e => setAuthPassword(e.target.value)}
+                  placeholder="Minimum 6 characters"
+                />
+              </label>
+              <button type="submit" className="button primary" disabled={authBusy}>
+                {authBusy ? "Please wait…" : authMode === "login" ? "Sign in" : "Create account"}
+              </button>
+            </form>
+            {authError && <p className="voice-error" role="alert">{authError}</p>}
+          </section>
+        )}
+        {store.error && (
+          <div className="notice error no-print" role="alert">
+            {store.error} <button className="text-button" onClick={store.retry}>Retry</button>
+          </div>
+        )}
+        {notice && <div className="notice error no-print" role="alert">{notice}</div>}
+
+        {(!current || busy || !!proposal || !!pendingConfirmation) && voicePanel}
 
         {help && !current && (
           <section className="card panel voice-followup no-print">
@@ -592,7 +605,7 @@ export function Workspace() {
         )}
 
         {busy && (
-          <section className="card panel voice-followup partial-preview no-print" aria-live="polite">
+          <section ref={livePanelRef} className="card panel voice-followup partial-preview no-print" aria-label="Live plan workspace">
             <div className="panel-heading">
               <div>
                 <h2>{partialDraft?.requirements ? `${partialDraft.requirements.name || partialDraft.requirements.type} — Building live` : "Building your event plan step by step"}</h2>
@@ -789,11 +802,11 @@ export function Workspace() {
               </section>
             )}
 
-            {draft && (
-              <section className="card panel voice-followup draft-panel no-print" aria-label="Interactive plan details" inert={busy}>
+            {draft && !busy && (
+              <section ref={intakePanelRef} className="card panel voice-followup draft-panel no-print" aria-label="Interactive plan details" inert={busy}>
                 <div className="voice-section-heading">
                   <div>
-                    <h2>Plan details</h2>
+                    <h2>{nextField >= 0 ? `Next: ${fields[nextField].label}` : "Your brief is ready"}</h2>
                     <p className="muted">
                       {nextField === 0
                         ? "Choose your event type below or say it."
@@ -908,7 +921,7 @@ export function Workspace() {
                   )}
                   {validRequirements(localDate()).safeParse(draft).success && (
                     <button
-                      className="button primary"
+                      className="button primary intake-generate"
                       disabled={busy}
                       onClick={() => {
                         const parsed = validRequirements(localDate()).safeParse(draft);
@@ -922,12 +935,13 @@ export function Workspace() {
               </section>
             )}
 
-            <details className="manual-plan no-print">
+            {!busy && <details className="manual-plan no-print">
               <summary>Use the event form <ChevronDown size={16}/></summary>
               <EventForm onGenerate={generateFromForm} busy={busy}/>
-            </details>
+            </details>}
           </>
         )}
+        {current && !busy && !proposal && !pendingConfirmation && <div className="workspace-command-dock">{voicePanel}</div>}
       </main>
     </div>
   );

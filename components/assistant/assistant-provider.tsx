@@ -20,6 +20,7 @@ import { requestPlan } from "@/lib/orchestration/stream";
 import type { Activity, PartialSectionUpdate, Plan, Replan, Requirements } from "@/lib/schemas/plan";
 import type { LocalEvent } from "@/lib/storage/events";
 import { localDate } from "@/lib/utils/format";
+import { intakeDetails } from "@/lib/voice/interpret";
 
 export type AssistantUiState =
   | "idle"
@@ -466,6 +467,19 @@ export function AssistantProvider({children}: {children: ReactNode}) {
     setProcessingPhase("processing");
 
     try {
+      // Persist clear intake details immediately so the interface never depends on a model choosing a tool.
+      const captured = !state.currentEvent && state.screen === "new" && state.pathname !== "/example" && !state.pendingConfirmation && !state.proposal
+        ? intakeDetails(text, state.draft, localDate()) : undefined;
+      if (captured) {
+        const hadDraft = !!state.draft;
+        const merged = {...state.draft, ...captured};
+        latestRef.current.draft = merged;
+        setDraft(merged);
+        if (hadDraft && Object.keys(captured).length === 1 && captured.date && !captured.type) {
+          const call = validateToolCall("create_event", {date: captured.date});
+          if (call) { await executeAndReply([call], detected); return; }
+        }
+      }
       const snapshot = buildContextSnapshot({
         currentPath: state.pathname,
         currentScreen: state.pathname === "/example" ? "example" : state.currentEvent ? "dashboard" : state.screen,
@@ -510,6 +524,7 @@ export function AssistantProvider({children}: {children: ReactNode}) {
         throw new Error(typeof data.message === "string" ? data.message : "Assistant request failed.");
       }
 
+      if (request.signal.aborted) return;
       const lang = AssistantLanguage.safeParse(data.language).success ? data.language as AssistantLanguage : detected;
       if (data.mode === "tools" && Array.isArray(data.toolCalls)) {
         const calls = data.toolCalls
@@ -521,6 +536,10 @@ export function AssistantProvider({children}: {children: ReactNode}) {
         }
       }
 
+      if (captured && !request.signal.aborted) {
+        const call = validateToolCall("create_event", {});
+        if (call) { await executeAndReply([call], lang); return; }
+      }
       const replyText = typeof data.reply === "string" && data.reply.trim()
         ? data.reply.trim()
         : "Tell me what you want to plan or update.";

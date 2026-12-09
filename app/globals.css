@@ -580,3 +580,21 @@ body { font-family: "Segoe UI Variable", "Aptos", "Segoe UI", system-ui, sans-se
 @keyframes live-outline{50%{box-shadow:0 0 16px #a982ed30}}
 @keyframes live-entry{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){.live-indicator,.live-plan-rail i,.live-preview-active,.live-activity-window li{animation:none!important}}
+
+/* The landing hero yields to the real workspace as soon as intake begins. */
+.voice-hero.workspace-compact{display:block!important;min-height:0!important;overflow:visible;border-radius:18px}
+.voice-hero.workspace-compact .voice-copy{padding:16px 22px!important}
+.voice-hero.workspace-compact h1,.voice-hero.workspace-compact h2{font-size:clamp(23px,3vw,34px);letter-spacing:-.045em;margin:8px 0;line-height:1.12}
+.voice-hero.workspace-compact .voice-reply{max-width:100%;font-size:15px;line-height:1.5;margin:7px 0}
+.voice-hero.workspace-compact .voice-transcript{margin:5px 0;font-size:12px}
+.voice-hero.workspace-compact .live-plan-strip{margin:10px 0;padding:10px 12px}
+.voice-hero.workspace-compact .voice-controls-row{margin-top:10px}
+.voice-page .partial-preview,.voice-page .draft-panel{scroll-margin-top:18px;margin-top:14px}
+.voice-page .draft-panel .field-next{border:2px solid #b38af2;box-shadow:0 0 0 3px #b38af21a}
+.intake-generate{min-height:44px}
+.workspace-command-dock{position:sticky;bottom:8px;z-index:5;margin-top:14px;box-shadow:0 -8px 32px #09081280;border-radius:18px}
+.workspace-command-dock .voice-hero{background:#201a2e}
+.workspace-command-dock .update-chips{max-height:74px;overflow:auto}
+.workspace-command-dock .voice-transcript{display:none}
+.workspace-command-dock .voice-reply{max-height:72px;overflow:auto}
+@media(max-width:640px){.voice-hero.workspace-compact .voice-copy{padding:12px!important}.workspace-command-dock{position:static}.voice-page .draft-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}

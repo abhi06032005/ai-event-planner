@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { spokenAmount, spokenDate, spokenNumber, spokenTime, starterDetails } from "../lib/voice/interpret";
+import { intakeDetails, spokenAmount, spokenDate, spokenNumber, spokenTime, starterDetails } from "../lib/voice/interpret";
 
 describe("Voice interpretation", () => {
   it("parses western and Indian spoken amounts in integer minor units", () => {
@@ -25,3 +25,16 @@ describe("Voice interpretation", () => {
   });
 });
 
+
+describe("Fast event intake", () => {
+  it("captures a partial event even with the amount before the word budget", () => {
+    expect(intakeDetails("50 guests birthday party 5000 rs budget")).toEqual({type: "Birthday", guests: 50, budget: 500000});
+  });
+  it("accepts a date-only answer to an existing draft", () => {
+    expect(intakeDetails("tomorrow", {type: "Birthday", guests: 50, budget: 500000}, "2026-12-09")).toEqual({date: "2026-12-10"});
+  });
+  it("does not treat navigation or cancellation as intake", () => {
+    expect(intakeDetails("show birthday for 50 guests")).toBeUndefined();
+    expect(intakeDetails("cancel birthday for 50 guests")).toBeUndefined();
+  });
+});

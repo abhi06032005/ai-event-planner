@@ -41,7 +41,7 @@ function buildSystemInstruction(context: AssistantContextSnapshot, lang: Assista
     "4. Convert relative dates ('tomorrow', 'kal', 'parso', 'next week') to YYYY-MM-DD relative to context.today.",
     "5. If context.hasPendingConfirmation or context.hasActiveProposal is true and the user confirms or cancels ('yes', 'haan', 'confirm', 'accept', 'no', 'cancel'), call confirm_pending_action.",
     "6. Never pass confirmed=true to delete_task or delete schedule unless the user explicitly confirmed after being asked.",
-    "7. If creating a new event and the user only gives partial details (for instance missing date, guests, or budget), call create_event with whatever fields were provided so the draft updates, OR reply concisely asking for the missing details.",
+    "7. If creating a new event, ALWAYS call create_event with every explicitly provided field, even if only one is known. The tool persists the draft and asks for missing required details. Never acknowledge event information in plain text instead of calling this tool. Date, guest count, type and budget are the only required fields; venue is optional.",
     "8. Only reply with plain text (no tool calls) for greetings, clarification questions, or when required info is missing. Never claim an edit succeeded without calling the tool.",
     `9. User detected language tag: ${lang}. When replying in plain text without tool calls, reply concisely in the same language/script (${lang}).`,
     `CURRENT WORKSPACE CONTEXT:\n${JSON.stringify(context)}`,
