@@ -59,7 +59,7 @@ export function Workspace() {
   const [speaker, setSpeaker] = useState<AgentId>("mastermind");
   const [heard, setHeard] = useState("");
   const [typed, setTyped] = useState("");
-  const [keyboard, setKeyboard] = useState(false);
+  const [keyboard, setKeyboard] = useState(true);
   const [help, setHelp] = useState(false);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [recordingDraft, setRecordingDraft] = useState(false);
@@ -425,7 +425,6 @@ export function Workspace() {
   const phaseLabel = {planning: "Agents working", listening: "Listening", speaking: "Speaking", idle: "Ready to listen",
     opening: "Opening microphone", recording: "Recording", transcribing: "Transcribing recording"}[phase];
   const visibleActivity = activity.length ? activity : current?.activity ?? [];
-  const engaged = !!(draft || busy || voice.enabled || recording.status !== "idle");
   const fields = draft ? [
     {label: "Event", value: draft.type, icon: Sparkles},
     {label: "Date", value: draft.date, icon: CalendarDays},
@@ -469,7 +468,7 @@ export function Workspace() {
                 <button className="text-button" onClick={recording.cancel}>Cancel recording</button></>}
             <small>Recording mode sends a short clip to Gemini for transcription.</small>
           </div>}
-          {keyboard && <><form className="voice-input" onSubmit={submit}><input ref={commandInput} aria-label="Voice command" value={typed} maxLength={1000} onChange={event => setTyped(event.target.value)} placeholder="Type a command"/><button className="voice-icon" aria-label="Send command"><ArrowRight size={18}/></button></form>
+          {keyboard && <><form className="voice-input" onSubmit={submit}><input ref={commandInput} aria-label="Voice command" value={typed} maxLength={1000} onChange={event => setTyped(event.target.value)} placeholder="Type or speak anything (e.g. Plan a birthday, Food ka budget 5000 badhao…)"/><button className="voice-icon" aria-label="Send command"><ArrowRight size={18}/></button></form>
             {recordingDraft && <p className="recording-review" role="status">Review the transcript, then send it.</p>}</>}
         </div>
         <div className="orb-wrap mascot-stage" aria-hidden="true">
@@ -479,11 +478,6 @@ export function Workspace() {
           <div className="mascot-audio"><div className="voice-bars">{[1, 2, 3, 4, 5].map(bar => <span key={bar}/>)}</div></div>
         </div>
       </section>
-      {engaged && !current && <div className="session-strip no-print">
-        <div className="session-state"><span className={voice.enabled || recording.status === "recording" ? "mic-active" : ""}/><strong>{phaseLabel}</strong><small>{voice.interim || (busy ? latest?.message : undefined) || (draft && nextField >= 0 ? "Next · " + fields[nextField].label : draft ? "Ready to generate" : reply)}</small></div>
-        {busy && <button className="text-button stop-run" onClick={cancelActiveWork}>Stop run</button>}
-        <button className="voice-icon" aria-label={voice.enabled ? "Pause microphone" : "Resume microphone"} disabled={recording.status !== "idle"} onClick={voice.toggle}>{voice.enabled ? <MicOff size={17}/> : <Mic size={17}/>}</button>
-      </div>}
       {confirm && <section className="card panel voice-followup no-print"><p>{confirm.message}</p><div className="actions"><button className="button primary" onClick={() => onCommand("confirm")}>Confirm</button><button className="button outline" onClick={() => onCommand("cancel")}>Cancel</button></div></section>}
       {help && <section className="card panel voice-followup no-print"><h2>Voice commands</h2>
         <ul className="voice-help"><li>{example}</li><li>“Open Garden Birthday” or “show my events”</li><li>“Show budget”, “show schedule”, or “show checklist”</li><li>“Add expense deposit for five hundred”</li><li>“Complete task confirm menu”</li><li>“Add activity lunch from 12 PM to 1 PM”</li><li>“What if we invite fifty more guests?”</li><li>“Export plan”, “print plan”, or “stop listening”</li></ul>
@@ -538,11 +532,6 @@ export function Workspace() {
         </section>}
         <details className="manual-plan no-print"><summary>Use the event form <ChevronDown size={16}/></summary><EventForm onGenerate={generate} busy={busy}/></details>
       </>}
-      {engaged && current && <div className="session-strip session-strip-bottom no-print">
-        <div className="session-state"><span className={voice.enabled || recording.status === "recording" ? "mic-active" : ""}/><strong>{phaseLabel}</strong><small>{voice.interim || (busy ? latest?.message : undefined) || reply}</small></div>
-        {busy && <button className="text-button stop-run" onClick={cancelActiveWork}>Stop run</button>}
-        <button className="voice-icon" aria-label={voice.enabled ? "Pause microphone" : "Resume microphone"} disabled={recording.status !== "idle"} onClick={voice.toggle}>{voice.enabled ? <MicOff size={17}/> : <Mic size={17}/>}</button>
-      </div>}
       {turns.length > 0 && <details className="card panel voice-followup conversation no-print"><summary>Conversation <ChevronDown size={16}/></summary><div ref={transcript} className="conversation-turns">
         {turns.map((turn, index) => <div className={"conversation-turn " + turn.role} key={index + "-" + turn.text}><strong>{turn.role === "user" ? "You" : personas[turn.agent ?? "mastermind"].name}</strong><p>{turn.text}</p></div>)}
       </div></details>}
