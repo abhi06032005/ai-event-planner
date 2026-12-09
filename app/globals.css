@@ -598,3 +598,32 @@ body { font-family: "Segoe UI Variable", "Aptos", "Segoe UI", system-ui, sans-se
 .workspace-command-dock .voice-transcript{display:none}
 .workspace-command-dock .voice-reply{max-height:72px;overflow:auto}
 @media(max-width:640px){.voice-hero.workspace-compact .voice-copy{padding:12px!important}.workspace-command-dock{position:static}.voice-page .draft-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Required account entry, with one clear action and accessible form controls. */
+.login-shell{min-height:100dvh;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 72% 12%,#35234e,#15121c 62%);color:#f4edff}
+.login-layout{width:min(860px,100%);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:36px;align-items:center}
+.login-intro h1{font-size:clamp(36px,6vw,58px);line-height:1.02;letter-spacing:-.06em;margin:20px 0 10px}
+.login-intro p{color:#cfc1df;line-height:1.6}
+.login-intro .login-brand{display:flex;align-items:center;gap:9px;font-weight:750;color:#ddc6ff}
+.login-box{border:1px solid #574467;border-radius:22px;background:#211a2e;padding:26px;box-shadow:0 20px 70px #0005}
+.login-box h2{font-size:24px;margin:0 0 7px}
+.login-box p{color:#cbbddd;font-size:14px;margin:0 0 18px}
+.login-box form{display:grid;gap:13px}
+.login-box label{display:grid;gap:6px;font-size:13px;font-weight:600}
+.login-box input{width:100%;min-height:45px;border:1px solid #68567d;border-radius:10px;background:#161220;color:#f5efff;padding:10px 12px;box-sizing:border-box}
+.login-box input:focus-visible,.login-box button:focus-visible{outline:2px solid #d0abff;outline-offset:3px}
+.login-box .login-submit{min-height:46px;border:0;border-radius:11px;background:#c7fa58;color:#171d0e;font-weight:750;cursor:pointer}
+.login-box .login-submit:disabled{opacity:.55;cursor:wait}
+.login-switch{border:0;background:none;color:#d9bfff;padding:10px 0 0;text-decoration:underline;cursor:pointer;text-align:left}
+.login-box .login-error{color:#ffbfb5;margin:0;font-size:13px}
+.conversation-thread{display:grid;gap:7px;max-height:210px;overflow:auto;margin:10px 0;padding:8px 3px;scrollbar-width:thin}
+.conversation-message{border-radius:11px;padding:8px 11px;max-width:88%;width:fit-content;background:#302440;border:1px solid #58416f;font-size:13px}
+.conversation-message small{display:block;font-size:10px;color:#d5baf4;font-weight:700}
+.conversation-message p{margin:3px 0 0;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+.conversation-user{justify-self:end;background:#334020;border-color:#576b35;color:#f0ffd5}
+.conversation-user small{color:#d5f799}
+.conversation-thinking{display:flex;gap:6px;align-items:center;color:#cdbbe4;font-size:12px}
+.conversation-thinking i{width:7px;height:7px;border-radius:50%;background:#c7fa58;animation:live-signal 1.4s infinite}
+.workspace-command-dock .conversation-thread{max-height:100px}
+@media(max-width:650px){.login-layout{grid-template-columns:1fr;gap:20px}.login-intro h1{font-size:33px}.login-intro p{margin-bottom:0}.login-box{padding:20px}.login-shell{padding:17px}.conversation-thread{max-height:170px}}
+@media(prefers-reduced-motion:reduce){.conversation-thinking i{animation:none}}

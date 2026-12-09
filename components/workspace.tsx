@@ -198,7 +198,6 @@ export function Workspace() {
   const latest = activity.at(-1);
   const featuredAgent = busy ? latest?.agent ?? "mastermind" : speaker;
   const handoffLine = busy && latest ? agentGreeting(latest) : "";
-  const latestUserTurn = conversation.findLast(item => item.role === "user");
   const latestAssistantTurn = conversation.findLast(item => item.role === "assistant");
 
   const displayReply =
@@ -331,7 +330,7 @@ export function Workspace() {
             </div>
 
             {!current && screen !== "events" ? (
-              <h1>{busy ? <>Building your <em>plan.</em></> : draft ? <>Your event <em>brief.</em></> : <>Plan out <em>loud.</em></>}</h1>
+              <h1>{busy ? <>Building your <em>plan.</em></> : draft ? <>Your event <em>brief.</em></> : <>Let’s plan <em>together.</em></>}</h1>
             ) : current ? (
               <h2 className="update-title">Voice &amp; AI Updates</h2>
             ) : (
@@ -340,11 +339,10 @@ export function Workspace() {
 
             <p className="voice-reply" aria-live="polite">{displayReply}</p>
 
-            {latestUserTurn && (
-              <p className="voice-transcript">
-                <Mic size={13}/> “{latestUserTurn.text}”
-              </p>
-            )}
+            {conversation.length > 0 && <div className="conversation-thread" role="log" aria-label="Planning conversation" aria-live="polite">
+              {conversation.slice(-6).map(turn => <div className={`conversation-message conversation-${turn.role}`} key={turn.id}><small>{turn.role === "user" ? "You" : "EventPilot"}</small><p>{turn.text}</p></div>)}
+              {isBusyState && <div className="conversation-thinking"><i/> {busy ? "Planning crew is working" : statusText[assistantState]}</div>}
+            </div>}
 
             {isListening && (
               <div className="hero-waveform-row" aria-hidden="true">

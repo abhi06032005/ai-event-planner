@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
-import { legacyEventsKey, SavedEvent, type LocalEvent } from "@/lib/storage/events";
+import { SavedEvent, type LocalEvent } from "@/lib/storage/events";
 
 export type AuthUser = {id: string; username: string};
 const userSchema = z.object({id: z.string(), username: z.string()});
@@ -43,29 +43,19 @@ export function useEvents() {
       const activeUser = result.user ?? null;
       setUser(activeUser);
       const saved = new Map(result.events.map(record => [record.event.id, record]));
-      let legacyWarning = "";
       try {
-        const raw = !activeUser ? localStorage.getItem(legacyEventsKey) : null;
-        if (raw) {
-          const legacy = z.array(SavedEvent).parse(JSON.parse(raw));
-          for (const event of legacy) {
-            if (saved.has(event.id)) continue;
-            const record = row.parse(await api({action: "import", event}));
-            saved.set(record.event.id, record);
-          }
-          localStorage.removeItem(legacyEventsKey);
-        }
         const selected = localStorage.getItem("eventpilot.active");
-        if (selected && saved.has(selected)) setActive(selected);
-        else setActive(undefined);
-      } catch {
-        legacyWarning = "Some plans in this browser could not be imported. The original browser data is still available.";
-      }
+        setActive(selected && saved.has(selected) ? selected : undefined);
+      } catch { setActive(undefined); }
       versions.current = new Map([...saved].map(([id, record]) => [id, record.revision]));
       setEvents([...saved.values()].map(record => record.event));
-      setError(legacyWarning);
+      setError("");
       setReady(true);
-    } catch (error) {setError(format(error));}
+    } catch (error) {
+      if (error instanceof WorkspaceError && error.status === 401) {
+        setUser(null); setEvents([]); setActive(undefined); versions.current.clear(); setError(""); setReady(true);
+      } else {setError(format(error)); setReady(true);}
+    }
   }, []);
 
   useEffect(() => {
@@ -107,11 +97,13 @@ export function useEvents() {
   }
 
   function save(event: LocalEvent) {
+    if (!user) return;
     setEvents(previous => previous.some(item => item.id === event.id)
       ? previous.map(item => item.id === event.id ? event : item) : [event, ...previous]);
     persist({event});
   }
   function remove(id: string) {
+    if (!user) return;
     setEvents(previous => previous.filter(item => item.id !== id));
     persist({id});
   }
@@ -141,17 +133,20 @@ export function useEvents() {
   async function logout() {
     setAuthBusy(true);
     try {
-      await fetch("/api/auth", {
+      await queue.current;
+      const response = await fetch("/api/auth", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({action: "logout"}),
       });
+      if (!response.ok) {setError("Could not sign out. Try again."); return;}
+      setUser(null); setEvents([]);
       versions.current = new Map();
       pending.current.clear();
       setActive(undefined);
       setReady(false);
       await load();
-    } finally {
+    } catch { setError("Could not sign out. Try again."); } finally {
       setAuthBusy(false);
     }
   }

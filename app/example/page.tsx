@@ -1,3 +1,6 @@
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { readSession, SESSION_COOKIE } from "@/lib/auth/session";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, AudioLines, CalendarDays, Download, Users, Wallet } from "lucide-react";
 import { AgentPanel } from "@/components/agents/activity";
@@ -9,7 +12,9 @@ import snapshot from "@/public/examples/signal-and-spark.json";
 export const metadata = {title: "Real planning run | EventPilot AI",
   description: "Explore an actual Gemini-generated event plan and the three agents’ recorded handoffs."};
 
-export default function ExamplePage() {
+export default async function ExamplePage() {
+  const session = await readSession((await cookies()).get(SESSION_COOKIE)?.value);
+  if (!session) redirect("/");
   const {name, plan, activity} = SavedEvent.parse(snapshot);
   const {requirements} = plan;
   const currency = requirements.currency;

@@ -1,3 +1,4 @@
+import { readSession, SESSION_COOKIE } from "@/lib/auth/session";
 import { type NextRequest } from "next/server";
 import { AssistantRequest, planAssistantAction } from "@/lib/assistant/engine";
 
@@ -14,6 +15,7 @@ export async function POST(request: NextRequest) {
     return respond({message: "Use the EventPilot AI workspace to run assistant commands."}, 403);
   }
 
+  if (!(await readSession(request.cookies.get(SESSION_COOKIE)?.value))) return respond({message: "Sign in to use the assistant."}, 401);
   const ip = request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() || "local";
   const now = Date.now();
   for (const [client, times] of recent) if (times.every(time => now - time >= 60_000)) recent.delete(client);

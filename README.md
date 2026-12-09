@@ -144,3 +144,7 @@ $env:PLAYWRIGHT_CHANNEL="msedge"; npm run test:e2e
 ## Handling last-minute event changes
 
 Voice and What-If commands can propose changes to guests, budgets, dates, venue, timing, dietary and accessibility requirements, vendor cancellations and weather disruption. All structural voice updates go through the three-agent proposal workflow. An audit can trigger corrections to sections omitted from initial delegation. Recorded expense categories must remain funded or the plan is flagged for review. For same-day replans, the device's local clock (assumed to match venue time) preserves elapsed activities; new or moved activities cannot start in the past. Supplier availability and incident response are advisory, not live bookings or emergency dispatch. Review proposals before applying.
+
+## Account access
+
+Create an account with a username and password (no email required), then sign in. Planning, voice transcription, AI assistant and event storage require a verified session; the example workspace also requires sign-in. Legacy guest plans are not automatically moved into a new account. The auth endpoint has a bounded request size and per-instance sign-in throttling. Keep AUTH_SECRET stable across deployments.

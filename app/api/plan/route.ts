@@ -1,3 +1,5 @@
+import type { NextRequest } from "next/server";
+import { readSession, SESSION_COOKIE } from "@/lib/auth/session";
 import { gemini, PlanningError } from "@/lib/agents/gemini";
 import { groqPlannerModel } from "@/lib/agents/groq-model";
 import { runPlanner } from "@/lib/orchestration/planner";
@@ -30,9 +32,10 @@ async function readPayload(request: Request): Promise<unknown> {
   return JSON.parse(content + decoder.decode());
 }
 
-export async function POST(request: Request) {
+export async function POST(request: NextRequest) {
   const origin = request.headers.get("origin");
   if (!origin || URL.parse(origin)?.host !== request.headers.get("host")) return error("Use the EventPilot AI workspace to generate plans.", 403);
+  if (!(await readSession(request.cookies.get(SESSION_COOKIE)?.value))) return error("Sign in to generate an event plan.", 401);
   const groqKey = process.env.GROQ_API_KEY?.trim();
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!groqKey && !key) return error("Gemini isn’t configured. Set GEMINI_API_KEY or GROQ_API_KEY on the server and try again.", 503);

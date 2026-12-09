@@ -1,3 +1,4 @@
+import { PayloadTooLargeError, readBoundedJson } from "@/lib/validation/request";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import {
@@ -18,6 +19,7 @@ const credentials = z.object({
   password: z.string().min(6, "Password must be at least 6 characters.").max(100),
 });
 
+const attempts = new Map<string, {count: number; until: number}>();
 const logoutSchema = z.object({ action: z.literal("logout") });
 const payloadSchema = z.union([credentials, logoutSchema]);
 
@@ -37,8 +39,9 @@ export async function POST(request: NextRequest) {
 
   let body: unknown;
   try {
-    body = await request.json();
-  } catch {
+    body = await readBoundedJson(request, 4096);
+  } catch (error) {
+    if (error instanceof PayloadTooLargeError) return respond({message: "Request too large."}, 413);
     return respond({ message: "Send valid JSON." }, 400);
   }
 
@@ -59,6 +62,12 @@ export async function POST(request: NextRequest) {
     return res;
   }
 
+  const now = Date.now();
+  for (const [key, attempt] of attempts) if (attempt.until <= now) attempts.delete(key);
+  const ip = request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() || "local";
+  const attempt = attempts.get(ip) ?? {count: 0, until: now + 60_000};
+  if (attempt.count >= 12 || (!attempts.has(ip) && attempts.size >= 1000)) return respond({message: "Too many sign-in attempts. Try again in a minute."}, 429);
+  attempts.set(ip, {...attempt, count: attempt.count + 1});
   const username = parsed.data.username.toLowerCase();
   const password = parsed.data.password;
 

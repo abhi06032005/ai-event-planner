@@ -1,3 +1,4 @@
+import { readSession, SESSION_COOKIE } from "@/lib/auth/session";
 import { GoogleGenAI } from "@google/genai";
 import { type NextRequest } from "next/server";
 import { z } from "zod";
@@ -17,8 +18,8 @@ export async function POST(request: NextRequest) {
   if (!origin || URL.parse(origin)?.host !== request.headers.get("host")) {
     return respond({message: "Use the EventPilot workspace to transcribe audio."}, 403);
   }
-  if (!z.uuid().safeParse(request.cookies.get("eventpilot_workspace")?.value).success) {
-    return respond({message: "Wait for the workspace to connect before recording."}, 401);
+  if (!(await readSession(request.cookies.get(SESSION_COOKIE)?.value))) {
+    return respond({message: "Sign in to use voice commands."}, 401);
   }
   const groqKey = process.env.GROQ_API_KEY?.trim();
   const geminiKey = process.env.GEMINI_API_KEY?.trim();

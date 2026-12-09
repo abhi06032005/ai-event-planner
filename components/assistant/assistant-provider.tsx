@@ -4,6 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Tab } from "@/components/dashboard/dashboard";
 import { useEvents } from "@/components/use-events";
+import { LoginGate } from "@/components/login-gate";
 import { useRecording, type RecordingMeta } from "@/components/voice/use-recording";
 import {
   buildContextSnapshot,
@@ -108,6 +109,11 @@ export function useAssistant() {
 
 export function AssistantProvider({children}: {children: ReactNode}) {
   const eventsStore = useEvents();
+  if (!eventsStore.user || !eventsStore.ready) return <LoginGate store={eventsStore}/>;
+  return <SignedInAssistant key={eventsStore.user.id} eventsStore={eventsStore}>{children}</SignedInAssistant>;
+}
+
+function SignedInAssistant({children, eventsStore}: {children: ReactNode; eventsStore: ReturnType<typeof useEvents>}) {
   const {events, active, select, save} = eventsStore;
   const currentEvent = useMemo(() => events.find(e => e.id === active), [events, active]);
   const pathname = usePathname();
