@@ -1,6 +1,8 @@
 import { type NextRequest } from "next/server";
 import { AssistantRequest, planAssistantAction } from "@/lib/assistant/engine";
 
+import { PayloadTooLargeError, readBoundedJson } from "@/lib/validation/request";
+
 export const runtime = "nodejs";
 export const maxDuration = 30;
 const recent = new Map<string, number[]>();
@@ -23,8 +25,9 @@ export async function POST(request: NextRequest) {
 
   let payload: unknown;
   try {
-    payload = await request.json();
-  } catch {
+    payload = await readBoundedJson(request, 384_000);
+  } catch (error) {
+    if (error instanceof PayloadTooLargeError) return respond({message: "The assistant request is too large."}, 413);
     return respond({message: "Send valid JSON for assistant commands."}, 400);
   }
 
@@ -41,9 +44,8 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     const message = timeout.aborted
       ? "The assistant took too long to respond. Please try again."
-      : error instanceof Error
-        ? error.message
-        : "Unable to process that request right now.";
+      : "Unable to process that request right now. Please try again.";
+    if (!signal.aborted) console.warn("Assistant routing failed", error instanceof Error ? error.name : "Unknown error");
     return respond({message}, 502);
   }
 }

@@ -30,6 +30,7 @@ export function validatePlan(plan: Pick<Plan, "requirements" | "budget" | "sched
   const { requirements, budget, schedule, checklist } = plan;
   if (!budget.categories.length) issue("budget", [], "Budget categories are missing.", "Add itemized budget categories.");
   if (!schedule.items.length) issue("schedule", [], "The event schedule is empty.", "Include setup, main activities and cleanup.");
+  if (schedule.items.length && !schedule.items.some(item => item.phase === "event")) issue("schedule", [], "The schedule contains no main event activities.", "Add at least one activity for the event itself.");
   if (!checklist.items.length) issue("checklist", [], "The preparation timeline is empty.", "Add preparation tasks and deadlines.");
   if (!checklist.vendors.length) issue("checklist", [], "Procurement requirements are missing.", "List any supplies, rentals or services to confirm.");
   const total = budget.categories.reduce((sum, category) => sum + category.total, 0);
@@ -60,6 +61,12 @@ export function validatePlan(plan: Pick<Plan, "requirements" | "budget" | "sched
       (requirements.start && activity.start.slice(11) < requirements.start) ||
       (requirements.end && activity.end.slice(11) > requirements.end)
     )) issue("schedule", [activity.id], `${activity.title} falls outside the event hours.`, "Move the main activity inside the requested hours.");
+    if (activity.phase === "setup" && requirements.start && activity.end.slice(11) > requirements.start) {
+      issue("schedule", [activity.id], `${activity.title} finishes after the event starts.`, "Finish setup before or at the requested start time.");
+    }
+    if (activity.phase === "cleanup" && requirements.end && activity.start.slice(11) < requirements.end) {
+      issue("schedule", [activity.id], `${activity.title} starts before the event ends.`, "Begin cleanup at or after the requested end time.");
+    }
     if (activity.capacity !== null && activity.capacity < requirements.guests) {
       issue("schedule", [activity.id], `${activity.title} lists capacity for ${activity.capacity} of ${requirements.guests} guests.`, "Provide sufficient capacity or an explicit rotation without conflicting attendance.");
     }

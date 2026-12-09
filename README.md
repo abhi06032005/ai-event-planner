@@ -2,7 +2,9 @@
 
 EventPilot AI is a multi-agent event planning workspace that converts user requirements (**event type, date, budget, and guest count** plus optional constraints) into a verified **budget split, day-of schedule, preparation checklist, and vendor brief**, with live expense tracking, What-If scenario replanning, and voice + form interaction.
 
-Explore a captured live run without an API key on the `/example` route.
+**Live project:** https://ai-event-planner-three.vercel.app/
+
+Explore a captured live run without an API key on the `/example` route: https://ai-event-planner-three.vercel.app/example
 
 ---
 
@@ -131,3 +133,10 @@ $env:PLAYWRIGHT_CHANNEL="msedge"; npm run test:e2e
 1. Provision a PostgreSQL database (Vercel Postgres, Neon, or Supabase) and copy its `DATABASE_URL` (`postgresql://...`).
 2. Push this single-branch repository (`main`) to a public GitHub repository (`.gitignore` excludes `.env*`, `node_modules/`, `.next/`, `generated/`, and local `.eventpilot*.json` files).
 3. In Vercel Environment Variables, set `GROQ_API_KEY`, `GROQ_WHISPER_MODEL=whisper-large-v3-turbo`, `GEMINI_API_KEY`, `GEMINI_MODEL=gemini-3.5-flash-lite`, and `DATABASE_URL` (`postgresql://...`), then run `npx prisma db push` (or let `vercel-build` push the Prisma schema automatically) and deploy.
+
+## Evaluation regression checks
+
+- Deterministic validation rejects schedules with no main activity, setup running past the requested start, and cleanup before the requested end.
+- Assistant JSON requests are limited to 384,000 bytes before schema validation, including streamed uploads. Provider error details are not returned to clients.
+- Run `npm test` for regression cases in `tests/evaluation-regression.test.ts`.
+- In-memory rate limiting is per server instance, not distributed. Prompt guardrails are not proof of injection resistance; vendor estimates remain advisory.
