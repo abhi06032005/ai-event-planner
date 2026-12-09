@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { PrismaPg } from "@prisma/adapter-pg";
+import { attachDatabasePool } from "@vercel/functions";
 import { Pool } from "pg";
 import { PrismaClient } from "@/generated/prisma/client";
 
@@ -140,7 +141,11 @@ export function database(): DatabaseClient {
   );
 
   if (url.startsWith("postgres://") || url.startsWith("postgresql://")) {
-    const pool = shared.eventPilotPgPool ??= new Pool({connectionString: url});
+    const pool = shared.eventPilotPgPool ??= new Pool({
+      connectionString: url,
+      idleTimeoutMillis: 10_000,
+    });
+    attachDatabasePool(pool);
     const adapter = new PrismaPg(pool);
     const client = new PrismaClient({adapter}) as unknown as DatabaseClient;
     shared.eventPilotPrisma = client;

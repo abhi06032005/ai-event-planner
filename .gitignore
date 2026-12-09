@@ -13,3 +13,4 @@ generated/
 *.db-wal
 .eventpilot*.json
 
+.neon

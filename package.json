@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev --webpack",
     "build": "prisma generate && next build --webpack",
-    "vercel-build": "prisma generate && node -e \"const u=process.env.DATABASE_URL||process.env.POSTGRES_PRISMA_URL||process.env.POSTGRES_URL||'';if(/^postgres(ql)?:\\/\\//i.test(u))require('child_process').execSync('npx prisma db push',{stdio:'inherit'})\" && next build --webpack",
+    "vercel-build": "prisma generate && node -e \"const u=process.env.DATABASE_URL_UNPOOLED||process.env.POSTGRES_URL_NON_POOLING||process.env.DATABASE_URL||process.env.POSTGRES_PRISMA_URL||process.env.POSTGRES_URL||'';if(/^postgres(ql)?:\\/\\//i.test(u))require('child_process').execSync('npx prisma db push',{stdio:'inherit'})\" && next build --webpack",
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
@@ -17,9 +17,12 @@
   "dependencies": {
     "@google/genai": "^3.8.0",
     "@libsql/client": "^0.17.4",
+    "@neon/config": "^1.14.18",
+    "@neon/env": "^2.1.21",
     "@prisma/adapter-libsql": "^7.10.1",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
+    "@vercel/functions": "^3.12.2",
     "lucide-react": "^0.577.0",
     "next": "^16.2.0",
     "pg": "^8.23.1",
