@@ -12,6 +12,18 @@ type StoredRow = {
   updatedAt: string;
 };
 
+type StoredUser = {
+  id: string;
+  username: string;
+  passwordHash: string;
+  createdAt: string;
+};
+
+type UserDelegate = {
+  findUnique: (args: { where: { username: string } }) => Promise<StoredUser | null>;
+  create: (args: { data: { username: string; passwordHash: string } }) => Promise<StoredUser>;
+};
+
 type SavedEventDelegate = {
   findMany: (args: {
     where: {owner: string};
@@ -33,6 +45,7 @@ type SavedEventDelegate = {
 };
 
 export type DatabaseClient = {
+  user: UserDelegate;
   savedEvent: SavedEventDelegate;
 };
 
@@ -42,6 +55,19 @@ const shared = globalThis as typeof globalThis & {
 };
 
 function createLocalFileStore(filePath: string): DatabaseClient {
+  const usersFile = filePath.replace(/(\.json)?$/, ".users.json");
+  const readUsers = (): StoredUser[] => {
+    try {
+      if (!existsSync(usersFile)) return [];
+      const parsed = JSON.parse(readFileSync(usersFile, "utf8"));
+      return Array.isArray(parsed) ? (parsed as StoredUser[]) : [];
+    } catch {
+      return [];
+    }
+  };
+  const writeUsers = (users: StoredUser[]) => {
+    writeFileSync(usersFile, JSON.stringify(users), "utf8");
+  };
   const readRows = (): StoredRow[] => {
     try {
       if (!existsSync(filePath)) return [];
@@ -57,6 +83,26 @@ function createLocalFileStore(filePath: string): DatabaseClient {
   };
 
   return {
+    user: {
+      async findUnique(args) {
+        return readUsers().find(u => u.username === args.where.username) ?? null;
+      },
+      async create(args) {
+        const users = readUsers();
+        if (users.some(u => u.username === args.data.username)) {
+          throw Object.assign(new Error("Unique constraint failed"), {code: "P2002"});
+        }
+        const created: StoredUser = {
+          id: crypto.randomUUID(),
+          username: args.data.username,
+          passwordHash: args.data.passwordHash,
+          createdAt: new Date().toISOString(),
+        };
+        users.push(created);
+        writeUsers(users);
+        return created;
+      },
+    },
     savedEvent: {
       async findMany(args) {
         const rows = readRows()

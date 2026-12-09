@@ -309,3 +309,50 @@ test("unified voice update bar executes Hinglish budget redistribution, undo, an
   await expect(page.locator('[data-highlight-id="budget-cat-food"]')).toContainText("₹35,000");
 });
 
+test("username and password accounts isolate saved events per user", async ({page}) => {
+  const suffix = Date.now();
+  const alice = `alice_${suffix}`;
+  const bob = `bob_${suffix}`;
+  await page.route("**/api/plan", route => {
+    const {requirements} = route.request().postDataJSON();
+    return route.fulfill({contentType: "application/x-ndjson", body: JSON.stringify({type: "result", plan: fixture(requirements)}) + "\n"});
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", {name: "Sign in", exact: true}).click();
+  await page.getByRole("region", {name: "Account sign in"}).locator(".update-tools").getByRole("button", {name: "Create account"}).click();
+  await page.getByLabel("Username").fill(alice);
+  await page.getByLabel("Password").fill("secret123");
+  await page.getByRole("region", {name: "Account sign in"}).locator("form").getByRole("button", {name: "Create account"}).click();
+  await expect(page.getByRole("button", {name: `Sign out (${alice})`})).toBeVisible();
+
+  await page.getByText("Use the event form").click();
+  await page.getByRole("button", {name: "Sample: Birthday"}).click();
+  await page.getByLabel("Event date").fill(birthday.date);
+  await page.getByLabel("Event name").fill("Alice Birthday");
+  await page.getByRole("button", {name: "Generate Event Plan"}).click();
+  await expect(page.getByRole("heading", {name: "Alice Birthday"})).toBeVisible();
+
+  await page.getByRole("button", {name: `Sign out (${alice})`}).click();
+  await page.getByRole("navigation", {name: "Workspace"}).getByRole("button", {name: /Saved events/}).click();
+  await expect(page.getByText("No saved plans yet.")).toBeVisible();
+
+  await page.getByRole("button", {name: "Sign in", exact: true}).click();
+  await page.getByRole("region", {name: "Account sign in"}).locator(".update-tools").getByRole("button", {name: "Create account"}).click();
+  await page.getByLabel("Username").fill(bob);
+  await page.getByLabel("Password").fill("secret123");
+  await page.getByRole("region", {name: "Account sign in"}).locator("form").getByRole("button", {name: "Create account"}).click();
+  await expect(page.getByRole("button", {name: `Sign out (${bob})`})).toBeVisible();
+  await page.getByRole("navigation", {name: "Workspace"}).getByRole("button", {name: /Saved events/}).click();
+  await expect(page.getByText("No saved plans yet.")).toBeVisible();
+
+  await page.getByRole("button", {name: `Sign out (${bob})`}).click();
+  await page.getByRole("button", {name: "Sign in", exact: true}).click();
+  await page.getByLabel("Username").fill(alice);
+  await page.getByLabel("Password").fill("secret123");
+  await page.getByRole("region", {name: "Account sign in"}).locator("form").getByRole("button", {name: "Sign in"}).click();
+  await expect(page.getByRole("button", {name: `Sign out (${alice})`})).toBeVisible();
+  await page.getByRole("navigation", {name: "Workspace"}).getByRole("button", {name: /Saved events/}).click();
+  await expect(page.getByRole("button", {name: /Alice Birthday/})).toBeVisible();
+});
+

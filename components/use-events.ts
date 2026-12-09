@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { legacyEventsKey, SavedEvent, type LocalEvent } from "@/lib/storage/events";
 
+export type AuthUser = {id: string; username: string};
+const userSchema = z.object({id: z.string(), username: z.string()});
 const row = z.object({event: SavedEvent, revision: z.number().int().positive()});
 type Change = {event: LocalEvent} | {id: string};
 class WorkspaceError extends Error {
@@ -24,6 +26,8 @@ function format(error: unknown) {
 
 export function useEvents() {
   const [events, setEvents] = useState<LocalEvent[]>([]);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(0);
   const [active, setActive] = useState<string>();
@@ -35,11 +39,13 @@ export function useEvents() {
 
   const load = useCallback(async () => {
     try {
-      const result = z.object({events: z.array(row)}).parse(await api());
+      const result = z.object({events: z.array(row), user: userSchema.nullable().optional()}).parse(await api());
+      const activeUser = result.user ?? null;
+      setUser(activeUser);
       const saved = new Map(result.events.map(record => [record.event.id, record]));
       let legacyWarning = "";
       try {
-        const raw = localStorage.getItem(legacyEventsKey);
+        const raw = !activeUser ? localStorage.getItem(legacyEventsKey) : null;
         if (raw) {
           const legacy = z.array(SavedEvent).parse(JSON.parse(raw));
           for (const event of legacy) {
@@ -51,6 +57,7 @@ export function useEvents() {
         }
         const selected = localStorage.getItem("eventpilot.active");
         if (selected && saved.has(selected)) setActive(selected);
+        else setActive(undefined);
       } catch {
         legacyWarning = "Some plans in this browser could not be imported. The original browser data is still available.";
       }
@@ -108,7 +115,48 @@ export function useEvents() {
     setEvents(previous => previous.filter(item => item.id !== id));
     persist({id});
   }
-  return {events, active, select, save, remove, error, saving, ready,
+  async function authenticate(action: "login" | "register", username: string, password: string): Promise<string | undefined> {
+    setAuthBusy(true);
+    try {
+      const response = await fetch("/api/auth", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({action, username, password}),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) return typeof data.message === "string" ? data.message : "Authentication failed.";
+      versions.current = new Map();
+      pending.current.clear();
+      setActive(undefined);
+      setReady(false);
+      await load();
+      return undefined;
+    } catch {
+      return "Could not reach the authentication server.";
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function logout() {
+    setAuthBusy(true);
+    try {
+      await fetch("/api/auth", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({action: "logout"}),
+      });
+      versions.current = new Map();
+      pending.current.clear();
+      setActive(undefined);
+      setReady(false);
+      await load();
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  return {events, active, select, save, remove, error, saving, ready, user, authBusy, authenticate, logout,
     retry: () => {if (!ready || !pending.current.size) void load(); else [...pending.current.values()].forEach(persist);}};
 }
 

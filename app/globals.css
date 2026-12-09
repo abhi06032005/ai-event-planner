@@ -283,14 +283,14 @@ body { font-family: "Segoe UI Variable", "Aptos", "Segoe UI", system-ui, sans-se
   .voice-saved { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
 @media (max-width: 560px) {
-  .voice-top { height: 68px; gap: 6px; }
-  .voice-top nav { gap: 5px; }
-  .voice-nav { padding: 0 9px; min-height: 36px; border-radius: 9px; font-size: 13px; }
+  .voice-top { height: 64px; gap: 4px; padding-inline: 12px; }
+  .voice-top nav { gap: 4px; }
+  .voice-nav { padding: 0 7px; min-height: 34px; border-radius: 9px; font-size: 12px; gap: 4px; }
   .voice-nav-bright span, .nav-hide-sm span { display: none; }
-  .voice-brand { font-size: 18px; gap: 5px; }
-  .voice-brand > span:first-child { width: 32px; height: 32px; }
-  .voice-top, .voice-page { padding-inline: 14px; }
-  .voice-page { padding-top: 0; }
+  .voice-brand { font-size: 16px; gap: 4px; }
+  .voice-brand .brand-ai { font-size: 13px; }
+  .voice-brand > span:first-child { width: 28px; height: 28px; border-radius: 8px; }
+  .voice-page { padding-inline: 12px; padding-top: 0; }
   .voice-controls-row .inline-input { min-width: 0; width: 100%; }
   .voice-hero { display: flex; flex-direction: column-reverse; align-items: stretch; border-radius: 22px; }
   .voice-copy { padding: 14px 20px 23px; }
@@ -506,6 +506,12 @@ body { font-family: "Segoe UI Variable", "Aptos", "Segoe UI", system-ui, sans-se
 .activity-details { margin-top: 10px; }
 .activity-details summary { font-size: 13px; color: #cbb6ef; font-weight: 600; cursor: pointer; }
 .activity-details .activity { margin-top: 8px; }
+.auth-card { margin-bottom: 18px; border-color: #513e73 !important; }
+.auth-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; gap: 10px; align-items: end; margin-top: 12px; }
+.auth-form label { display: grid; gap: 4px; font-size: 12px; color: #cfc3e6; }
+.auth-form label span { display: inline-flex; align-items: center; gap: 5px; }
+.auth-form input { margin: 0; }
+@media (max-width: 640px) { .auth-form { grid-template-columns: minmax(0, 1fr); } }
 
 .ai-highlight { animation: ai-focus-pulse 1.8s ease-out; border-radius: 9px; }
 @keyframes ai-focus-pulse {

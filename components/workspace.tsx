@@ -11,11 +11,14 @@ import {
   CircleHelp,
   Compass,
   FolderOpen,
+  LogIn,
+  LogOut,
   Mic,
   Plus,
   RotateCcw,
   Sparkles,
   Square,
+  User,
   Volume2,
   VolumeX,
   X,
@@ -95,12 +98,33 @@ export function Workspace() {
     resolvePending,
   } = useAssistant();
 
-  const {events, select, save, remove, ready} = store;
+  const {events, select, save, remove, ready, user, authBusy, authenticate, logout} = store;
   const [speaker, setSpeaker] = useState<AgentId>("mastermind");
   const [crewReply, setCrewReply] = useState<string>(opening);
   const [typed, setTyped] = useState("");
   const [help, setHelp] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [authMode, setAuthMode] = useState<"login" | "register">("login");
+  const [authUsername, setAuthUsername] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authError, setAuthError] = useState("");
   const commandInput = useRef<HTMLInputElement>(null);
+
+  async function submitAuth(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setAuthError("");
+    const err = await authenticate(authMode, authUsername, authPassword);
+    if (err) {
+      setAuthError(err);
+      return;
+    }
+    setAuthOpen(false);
+    setAuthPassword("");
+    setNotice("");
+    setProposal(undefined);
+    setDraft(undefined);
+    setActivity([]);
+  }
 
   function open(event?: LocalEvent) {
     if (busy) return;
@@ -258,10 +282,93 @@ export function Workspace() {
           <button className="voice-nav voice-nav-bright" aria-label="New plan" onClick={() => navigate("new")} disabled={busy}>
             <Plus size={17}/> <span>New plan</span>
           </button>
+          {user ? (
+            <button
+              className="voice-nav nav-hide-sm"
+              aria-label={`Sign out (${user.username})`}
+              onClick={() => void logout()}
+              disabled={busy || authBusy}
+              title={`Signed in as @${user.username} — click to sign out`}
+            >
+              <LogOut size={16}/> <span>@{user.username}</span>
+            </button>
+          ) : (
+            <button
+              className="voice-nav nav-hide-sm"
+              aria-label="Sign in"
+              aria-expanded={authOpen}
+              onClick={() => {setAuthError(""); setAuthMode("login"); setAuthOpen(v => !v);}}
+              disabled={busy}
+            >
+              <LogIn size={16}/> <span>Sign in</span>
+            </button>
+          )}
         </nav>
       </header>
 
       <main id="main-content" className="voice-page">
+        {authOpen && !user && (
+          <section className="card panel auth-card no-print" aria-label="Account sign in">
+            <div className="panel-heading">
+              <div>
+                <h2>{authMode === "login" ? "Sign in to your workspace" : "Create your account"}</h2>
+                <p className="muted">Save events under your own private username &amp; password.</p>
+              </div>
+              <div className="update-tools">
+                <button
+                  type="button"
+                  className={`vf-pill-btn ${authMode === "login" ? "active" : ""}`}
+                  onClick={() => {setAuthMode("login"); setAuthError("");}}
+                >
+                  Sign in
+                </button>
+                <button
+                  type="button"
+                  className={`vf-pill-btn ${authMode === "register" ? "active" : ""}`}
+                  onClick={() => {setAuthMode("register"); setAuthError("");}}
+                >
+                  Create account
+                </button>
+                <button type="button" className="icon-button" aria-label="Close sign in" onClick={() => setAuthOpen(false)}>
+                  <X size={16}/>
+                </button>
+              </div>
+            </div>
+            <form className="auth-form" onSubmit={submitAuth}>
+              <label>
+                <span><User size={13}/> Username</span>
+                <input
+                  aria-label="Username"
+                  autoComplete="username"
+                  required
+                  minLength={3}
+                  maxLength={32}
+                  value={authUsername}
+                  onChange={e => setAuthUsername(e.target.value)}
+                  placeholder="e.g. abhi_dev"
+                />
+              </label>
+              <label>
+                <span>Password</span>
+                <input
+                  aria-label="Password"
+                  type="password"
+                  autoComplete={authMode === "login" ? "current-password" : "new-password"}
+                  required
+                  minLength={6}
+                  maxLength={100}
+                  value={authPassword}
+                  onChange={e => setAuthPassword(e.target.value)}
+                  placeholder="Minimum 6 characters"
+                />
+              </label>
+              <button type="submit" className="button primary" disabled={authBusy}>
+                {authBusy ? "Please wait…" : authMode === "login" ? "Sign in" : "Create account"}
+              </button>
+            </form>
+            {authError && <p className="voice-error" role="alert">{authError}</p>}
+          </section>
+        )}
         {store.error && (
           <div className="notice error no-print" role="alert">
             {store.error} <button className="text-button" onClick={store.retry}>Retry</button>

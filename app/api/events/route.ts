@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { readSession, SESSION_COOKIE } from "@/lib/auth/session";
 import { database } from "@/lib/storage/database";
 import { SavedEvent, eventId } from "@/lib/storage/events";
 
@@ -50,24 +51,29 @@ function tokenFor(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
+  const session = await readSession(request.cookies.get(SESSION_COOKIE)?.value);
   const previousToken = tokenFor(request);
   const token = previousToken ?? randomUUID();
+  const owner = session ? `user:${session.userId}` : ownerFor(token);
   try {
     let rows;
     try {
       rows = await database().savedEvent.findMany({
-        where: {owner: ownerFor(token)}, orderBy: {updatedAt: "desc"},
+        where: {owner}, orderBy: {updatedAt: "desc"},
         select: {revision: true, data: true},
       });
     } catch {
       await new Promise(resolve => setTimeout(resolve, 600));
       rows = await database().savedEvent.findMany({
-        where: {owner: ownerFor(token)}, orderBy: {updatedAt: "desc"},
+        where: {owner}, orderBy: {updatedAt: "desc"},
         select: {revision: true, data: true},
       });
     }
-    const response = json({events: rows.map(row => ({revision: row.revision, event: SavedEvent.parse(row.data)}))});
-    if (!previousToken) response.cookies.set(cookieName, token, {
+    const response = json({
+      events: rows.map(row => ({revision: row.revision, event: SavedEvent.parse(row.data)})),
+      user: session ? {id: session.userId, username: session.username} : null,
+    });
+    if (!session && !previousToken) response.cookies.set(cookieName, token, {
       httpOnly: true, secure: request.nextUrl.protocol === "https:", sameSite: "strict", path: "/", maxAge: 31_536_000,
     });
     return response;
@@ -80,15 +86,16 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const origin = request.headers.get("origin");
   if (!origin || URL.parse(origin)?.host !== request.headers.get("host")) return json({message: "Open EventPilot in this browser to save events."}, 403);
+  const session = await readSession(request.cookies.get(SESSION_COOKIE)?.value);
   const token = tokenFor(request);
-  if (!token) return json({message: "Your workspace session is missing. Reopen saved events and try again."}, 401);
+  if (!session && !token) return json({message: "Your workspace session is missing. Reopen saved events and try again."}, 401);
   let body: unknown;
   try { body = await readBody(request); }
   catch (error) { return error instanceof RangeError ? json({message: error.message}, 413) : json({message: "Send a valid event."}, 400); }
   const result = mutation.safeParse(body);
   if (!result.success) return json({message: "This event contains unsupported data."}, 400);
   const change = result.data;
-  const owner = ownerFor(token);
+  const owner = session ? `user:${session.userId}` : ownerFor(token!);
   try {
     const table = database().savedEvent;
     if (change.action === "import") {
