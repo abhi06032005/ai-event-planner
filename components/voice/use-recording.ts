@@ -89,8 +89,20 @@ export function useRecording(
       return;
     }
     const autoVad = override?.autoSubmitOnSilence ?? optionsRef.current?.autoSubmitOnSilence ?? false;
-    const silenceMs = optionsRef.current?.silenceMs ?? 1400;
-    const maxDurationMs = optionsRef.current?.maxDurationMs ?? 22_000;
+    const silenceMs = optionsRef.current?.silenceMs ?? 1100;
+    const maxDurationMs = optionsRef.current?.maxDurationMs ?? 20_000;
+
+    // Create & unlock AudioContext synchronously within the user click gesture before awaiting getUserMedia.
+    const AudioCtx = window.AudioContext ?? (window as Window & {webkitAudioContext?: typeof AudioContext}).webkitAudioContext;
+    let preAudioCtx: AudioContext | undefined;
+    if (AudioCtx && typeof AudioCtx === "function") {
+      try {
+        preAudioCtx = new AudioCtx();
+        if (preAudioCtx.state === "suspended") void preAudioCtx.resume().catch(() => undefined);
+      } catch {
+        preAudioCtx = undefined;
+      }
+    }
 
     setStatus("opening");
     let stream: MediaStream | undefined;
@@ -100,29 +112,28 @@ export function useRecording(
       });
       if (attempt.current !== id) {
         stopTracks(stream);
+        void preAudioCtx?.close().catch(() => undefined);
         return;
       }
       const recorder = new MediaRecorder(stream, {mimeType, audioBitsPerSecond: 32_000});
       const parts: Blob[] = [];
-      const clip: Capture = {recorder, stream, hasSpeech: !autoVad};
+      const clip: Capture = {recorder, stream, audioCtx: preAudioCtx, hasSpeech: !autoVad};
       capture.current = clip;
 
-      // Attach Web Audio AnalyserNode for real waveform bars + silence detection (VAD).
-      // Safely skipped when stream is a test mock without audio tracks.
-      const AudioCtx = window.AudioContext ?? (window as Window & {webkitAudioContext?: typeof AudioContext}).webkitAudioContext;
-      if (AudioCtx && typeof AudioCtx === "function") {
+      if (preAudioCtx) {
         try {
-          const audioCtx = new AudioCtx();
-          const source = audioCtx.createMediaStreamSource(stream);
-          const analyser = audioCtx.createAnalyser();
-          analyser.fftSize = 128;
-          analyser.smoothingTimeConstant = 0.65;
+          if (preAudioCtx.state === "suspended") await preAudioCtx.resume().catch(() => undefined);
+          const source = preAudioCtx.createMediaStreamSource(stream);
+          const analyser = preAudioCtx.createAnalyser();
+          analyser.fftSize = 256;
+          analyser.smoothingTimeConstant = 0.6;
           source.connect(analyser);
-          clip.audioCtx = audioCtx;
           const bins = new Uint8Array(analyser.frequencyBinCount);
           const timeDomain = new Uint8Array(analyser.fftSize);
+          const openedAt = performance.now();
+          let noiseFloor = 0.004;
           let speechStartedAt = 0;
-          let lastVoiceAt = performance.now();
+          let lastVoiceAt = openedAt;
           let lastFrameUi = 0;
 
           const tick = () => {
@@ -136,11 +147,18 @@ export function useRecording(
             }
             const rms = Math.sqrt(sumSquares / timeDomain.length);
             const now = performance.now();
-            const active = rms > 0.022;
+
+            // Calibrate ambient noise floor smoothly during initial 300ms or quiet periods.
+            if (!speechStartedAt && now - openedAt < 300) {
+              noiseFloor = noiseFloor * 0.8 + rms * 0.2;
+            }
+            const threshold = Math.min(0.025, Math.max(0.007, noiseFloor * 2.2));
+            const active = rms > threshold;
+
             if (active) {
               if (!speechStartedAt) speechStartedAt = now;
               lastVoiceAt = now;
-              if (now - speechStartedAt >= 220) clip.hasSpeech = true;
+              if (now - speechStartedAt >= 180) clip.hasSpeech = true;
             }
             if (now - lastFrameUi >= 55) {
               lastFrameUi = now;
@@ -150,11 +168,17 @@ export function useRecording(
                 const endIdx = Math.max(startIdx + 1, Math.floor(((idx + 1) * bins.length) / (BAR_COUNT * 2)));
                 let peak = 0;
                 for (let j = startIdx; j < endIdx; j++) peak = Math.max(peak, bins[j]);
-                return Number(Math.min(1, peak / 210).toFixed(3));
+                return Number(Math.min(1, peak / 190).toFixed(3));
               });
               setLevels(nextLevels);
             }
-            if (autoVad && clip.hasSpeech && now - lastVoiceAt >= silenceMs && now - speechStartedAt >= 450) {
+            // Automatically turn off recording once the user pauses after speaking (Gemini Live feel).
+            if (autoVad && clip.hasSpeech && now - lastVoiceAt >= silenceMs && now - speechStartedAt >= 400) {
+              recorder.stop();
+              return;
+            }
+            // Automatically stop if the mic was left open in silence for > 6.5 seconds.
+            if (autoVad && !clip.hasSpeech && now - openedAt >= 6500) {
               recorder.stop();
               return;
             }
@@ -181,9 +205,9 @@ export function useRecording(
         capture.current = null;
         const rawType = (recorder.mimeType || mimeType).split(";")[0].trim();
         const audio = new Blob(parts, {type: rawType});
-        if (!audio.size || (autoVad && !clip.hasSpeech)) {
+        if (!audio.size || (autoVad && !clip.hasSpeech && audio.size < 16_000)) {
           setStatus("idle");
-          setError(autoVad ? "No speech detected. Speak clearly or tap the mic again." : "No audio was recorded. Try again.");
+          setError(autoVad ? "No speech detected. Tap the mic and speak clearly, or type below." : "No audio was recorded. Try again.");
           return;
         }
         const request = new AbortController();
@@ -203,7 +227,8 @@ export function useRecording(
           }
         } catch (err) {
           if (!request.signal.aborted && attempt.current === id) {
-            setError(err instanceof Error ? err.message : "Transcription failed.");
+            const msg = err instanceof Error ? err.message : "Transcription failed.";
+            setError(/failed to fetch/i.test(msg) ? "Could not reach the EventPilot voice server. Refresh the page and try again." : msg);
           }
         } finally {
           if (attempt.current === id) {
@@ -220,6 +245,7 @@ export function useRecording(
       setStatus("recording");
     } catch (err) {
       if (stream) stopTracks(stream);
+      void preAudioCtx?.close().catch(() => undefined);
       if (attempt.current !== id) return;
       capture.current = null;
       setStatus("idle");

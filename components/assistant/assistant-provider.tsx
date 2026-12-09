@@ -490,6 +490,20 @@ export function AssistantProvider({children}: {children: ReactNode}) {
           context: snapshot,
           history: state.conversation.slice(-6).map(t => ({role: t.role, text: t.text})),
         }),
+      }).catch(async err => {
+        if (request.signal.aborted) throw err;
+        await new Promise(resolve => setTimeout(resolve, 250));
+        return fetch("/api/assistant", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          signal: request.signal,
+          body: JSON.stringify({
+            message: text,
+            whisperLanguage: meta?.language,
+            context: snapshot,
+            history: state.conversation.slice(-6).map(t => ({role: t.role, text: t.text})),
+          }),
+        });
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
@@ -529,7 +543,7 @@ export function AssistantProvider({children}: {children: ReactNode}) {
     // Echo guard: ignore transcripts while TTS is active or right after it finishes
     if (speakingRef.current || Date.now() < echoGuardUntil.current) return;
     void sendAssistantText(transcript, meta);
-  }, {autoSubmitOnSilence: true, silenceMs: 1400, maxDurationMs: 22_000});
+  }, {autoSubmitOnSilence: true, silenceMs: 1100, maxDurationMs: 20_000});
 
   const cancelActiveWork = useCallback(() => {
     stopSpeaking();
