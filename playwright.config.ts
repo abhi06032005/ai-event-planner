@@ -4,8 +4,8 @@ export default defineConfig({
   testDir: "./tests/browser",
   expect: {timeout: 12_000},
   use: {baseURL: `http://127.0.0.1:${port}`, channel: process.env.PLAYWRIGHT_CHANNEL || undefined},
-  webServer: {command: `npm run db:generate && npm run db:setup && npm run dev -- --hostname 127.0.0.1 --port ${port}`,
+  webServer: {command: `npm run db:generate && npm run dev -- --hostname 127.0.0.1 --port ${port}`,
     url: `http://127.0.0.1:${port}/api/events`, timeout: 90_000,
-    env: {GEMINI_API_KEY: "", GROQ_API_KEY: "", DATABASE_URL: "file:./.eventpilot-test.db", DATABASE_AUTH_TOKEN: ""}},
+    env: {GEMINI_API_KEY: "", GROQ_API_KEY: "", DATABASE_URL: "", POSTGRES_PRISMA_URL: "", POSTGRES_URL: "", LOCAL_STORE_FILE: ".eventpilot-test-store.json"}},
   workers: 1,
 });

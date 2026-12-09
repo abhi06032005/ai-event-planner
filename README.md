@@ -51,7 +51,7 @@ flowchart LR
 - **Voice-First + Floating Autonomous Assistant (`components/assistant/`, `components/workspace.tsx`, `components/planner/event-form.tsx`):** Provides a globally accessible floating voice orb (`Alt+V` or `Ctrl+Shift+Space`) across all pages powered by **Groq Whisper (`whisper-large-v3-turbo`)**, real microphone `AnalyserNode` waveform & silence detection (VAD), structured LLM tool calling across 17 application tools (`/api/assistant`), animated tool-call cards with auto-navigation & `.ai-highlight` focus pulses, multilingual `SpeechSynthesis` responses with mic echo suppression, undo history, and an accessible Event Form with one-click presets.
 - **Streaming Multi-Agent Workspace (`app/api/plan/route.ts`, `lib/orchestration/planner.ts`):** Emits newline-delimited JSON (`activity`, `partial`, and `result` events) so the UI renders partial Mastermind briefs, Workhorse budgets/schedules/checklists, and Devil's Advocate findings in real time with cancellation and a 270s deadline.
 - **Interactive Dashboard (`components/dashboard/dashboard.tsx`, `components/dashboard/management.tsx`):** Tracks budget vs. actual expenses (Recharts pie chart + itemized actuals), editable schedule & checklist with lock toggles, vendor briefs, version history restoration (up to 8 snapshots), JSON export, and Print/PDF view.
-- **Persistence & Concurrency (`app/api/events/route.ts`, `prisma/schema.prisma`):** Stores plans, expenses, versions, and agent activity per anonymous `httpOnly` `Strict` session cookie (SHA-256 hashed owner ID) with optimistic revision checking (`409 Conflict` on stale tab writes).
+- **Persistence & Concurrency (`app/api/events/route.ts`, `prisma/schema.prisma`):** Uses **PostgreSQL with Prisma (`@prisma/adapter-pg`)** in production (and a zero-config local file store for offline tests), storing plans, expenses, versions, and agent activity per anonymous `httpOnly` `Strict` session cookie (SHA-256 hashed owner ID) with optimistic revision checking (`409 Conflict` on stale tab writes).
 
 ---
 
@@ -110,8 +110,7 @@ Open `http://localhost:3000` (or `http://localhost:3000/example` for the static 
 | `GEMINI_REQUESTS_PER_DAY` | Optional daily budget resetting at midnight Pacific time. |
 | `GROQ_API_KEY` | Groq API key read only on the server for Whisper STT and tool-calling fallback. |
 | `GROQ_WHISPER_MODEL` | Groq Whisper model (default `whisper-large-v3-turbo`). |
-| `DATABASE_URL` | Defaults to `file:./.eventpilot.db` locally; use `libsql://...` for Vercel. |
-| `DATABASE_AUTH_TOKEN` | Token for hosted libSQL / Turso database. |
+| `DATABASE_URL` | PostgreSQL connection string (`postgresql://...`) for Prisma in production; falls back to `.eventpilot-local.json` locally when unset. |
 
 ---
 
@@ -127,8 +126,8 @@ $env:PLAYWRIGHT_CHANNEL="msedge"; npm run test:e2e
 
 ---
 
-## Deploy to Vercel (Single Branch)
+## Deploy to Vercel (Single Branch + PostgreSQL)
 
-1. Provision a hosted libSQL database (e.g., [Turso](https://turso.tech/)), configure `DATABASE_URL` and `DATABASE_AUTH_TOKEN` locally, and run `npm run db:setup` to apply checked-in migrations.
-2. Push this single-branch repository (`main`) to a public GitHub repository (`.gitignore` excludes `.env*`, `node_modules/`, `.next/`, `generated/`, and `*.db`).
-3. Deploy via Vercel (`npx vercel@latest deploy --prod`) with environment variables `GEMINI_API_KEY`, `GEMINI_MODEL`, `DATABASE_URL`, and `DATABASE_AUTH_TOKEN`. Enable Fluid compute if supporting long multi-round runs (`maxDuration = 300`).
+1. Provision a PostgreSQL database (Vercel Postgres, Neon, or Supabase) and copy its `DATABASE_URL` (`postgresql://...`).
+2. Push this single-branch repository (`main`) to a public GitHub repository (`.gitignore` excludes `.env*`, `node_modules/`, `.next/`, `generated/`, and local `.eventpilot*.json` files).
+3. In Vercel Environment Variables, set `GROQ_API_KEY`, `GROQ_WHISPER_MODEL=whisper-large-v3-turbo`, `GEMINI_API_KEY`, `GEMINI_MODEL=gemini-3.5-flash-lite`, and `DATABASE_URL` (`postgresql://...`), then run `npx prisma db push` (or let `vercel-build` push the Prisma schema automatically) and deploy.

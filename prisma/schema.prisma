@@ -4,7 +4,7 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
 }
 
 model SavedEvent {
@@ -17,4 +17,3 @@ model SavedEvent {
   @@id([owner, id])
   @@index([owner, updatedAt])
 }
-

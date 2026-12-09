@@ -4,6 +4,7 @@
 *.db
 *.db-shm
 *.db-wal
+.eventpilot*.json
 /*.tsbuildinfo
 /generated/
 /test-results/

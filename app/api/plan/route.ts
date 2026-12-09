@@ -71,14 +71,17 @@ export async function POST(request: Request) {
       };
       try {
         let lastQuotaNote = 0;
-        const model = groqKey
-          ? groqPlannerModel(groqKey, process.env.GROQ_CHAT_MODEL?.trim() || "openai/gpt-oss-120b", signal)
-          : gemini(key!, process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite", signal, () => {
+        const geminiFallback = key
+          ? gemini(key, process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite", signal, () => {
               if (Date.now() - lastQuotaNote < 1000) return;
               lastQuotaNote = Date.now();
               send({type: "activity", activity: {agent: lastAgent, status: "waiting", kind: "workflow", at: new Date().toISOString(),
                 message: "Waiting for the next Gemini request slot to stay within the configured quota."}});
-            });
+            })
+          : undefined;
+        const model = groqKey
+          ? groqPlannerModel(groqKey, process.env.GROQ_CHAT_MODEL?.trim() || "openai/gpt-oss-120b", signal, geminiFallback)
+          : geminiFallback!;
         const plan = await runPlanner(model, {requirements, today, replan: replan.data}, activity => {
           lastAgent = activity.agent;
           send({type: "activity", activity});

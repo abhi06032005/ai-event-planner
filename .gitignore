@@ -11,4 +11,5 @@ generated/
 *.db
 *.db-shm
 *.db-wal
+.eventpilot*.json
 
