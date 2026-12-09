@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { AssistantProvider } from "@/components/assistant/assistant-provider";
-import { FloatingVoiceAssistant } from "@/components/assistant/floating-assistant";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -14,7 +13,6 @@ export default function RootLayout({children}: Readonly<{children: React.ReactNo
       <body>
         <AssistantProvider>
           {children}
-          <FloatingVoiceAssistant/>
         </AssistantProvider>
       </body>
     </html>

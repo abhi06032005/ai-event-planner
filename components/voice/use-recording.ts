@@ -120,7 +120,7 @@ export function useRecording(
 
       if (preAudioCtx) {
         try {
-          if (preAudioCtx.state === "suspended") await preAudioCtx.resume().catch(() => undefined);
+          if (preAudioCtx.state === "suspended") void preAudioCtx.resume().catch(() => undefined);
           const source = preAudioCtx.createMediaStreamSource(stream);
           const analyser = preAudioCtx.createAnalyser();
           analyser.fftSize = 256;

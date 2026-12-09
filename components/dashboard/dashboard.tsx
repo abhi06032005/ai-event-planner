@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { CalendarDays, CircleCheck, ClipboardList, Download, FlaskConical, Pencil, Printer, Trash2, Users, Wallet } from "lucide-react";
+import { CalendarDays, CircleCheck, ClipboardList, Download, FlaskConical, Mic, Pencil, Printer, Trash2, Users, Wallet } from "lucide-react";
 import { AgentPanel } from "../agents/activity";
+import { useAssistant } from "../assistant/assistant-provider";
 import { BudgetManager, TimelineManager } from "./management";
 import { PlanEvidence } from "./plan-evidence";
 import { ReplanRequest, type Activity, type Plan, type Replan } from "@/lib/schemas/plan";
@@ -72,6 +73,7 @@ export function Dashboard({event, update, remove, replan, busy, activity, cancel
   replan: (request: Replan) => Promise<Plan | undefined>; busy: boolean; activity: Activity[]; cancel: () => void;
   tab: Tab; setTab: (tab: Tab) => void;
 }) {
+  const {toggleFloatingVoice} = useAssistant();
   const [proposal, setProposal] = useState<Plan>();
   const [renaming, setRenaming] = useState(false);
   const [feedback, setFeedback] = useState("");
@@ -129,7 +131,12 @@ export function Dashboard({event, update, remove, replan, busy, activity, cancel
           <input name="name" aria-label="Event name" required maxLength={100} defaultValue={event.name}/><button className="button primary">Save name</button><button type="button" className="button outline" onClick={() => setRenaming(false)}>Cancel</button>
         </form> : <h1 className="page-title">{event.name} <button className="icon-button" disabled={busy || !!proposal} aria-label="Rename event" onClick={() => setRenaming(true)}><Pencil size={18}/></button></h1>}
         <p className="muted">{dateLabel(requirements.date)}{requirements.location && ` · ${requirements.location}`} · Version {plan.version}</p></div>
-        <div className="actions"><button className="button outline" onClick={() => exportEvent(event)}><Download size={16}/> JSON</button><button className="button outline" onClick={() => window.print()}><Printer size={16}/> Print / PDF</button>
+        <div className="actions">
+          <button type="button" className="button outline" onClick={() => {
+            document.querySelector('[aria-label="Voice assistant"]')?.scrollIntoView({behavior: "smooth", block: "start"});
+            toggleFloatingVoice();
+          }}><Mic size={16}/> Voice update</button>
+          <button className="button outline" onClick={() => exportEvent(event)}><Download size={16}/> JSON</button><button className="button outline" onClick={() => window.print()}><Printer size={16}/> Print / PDF</button>
           <button aria-label="Delete event" className="icon-button danger" disabled={busy || !!proposal} onClick={() => {if (window.confirm(`Delete “${event.name}” and its versions from this browser?`)) remove();}}><Trash2 size={19}/></button></div>
       </div>
       <nav className="tabs" aria-label="Plan sections">{tabs.map(item => <button key={item} aria-current={tab === item ? "page" : undefined} onClick={() => {setTab(item); setFeedback("");}} disabled={(busy || !!proposal) && item !== "What If?"}>{item === "What If?" && <FlaskConical size={16}/>} {item}</button>)}</nav>
@@ -143,7 +150,6 @@ export function Dashboard({event, update, remove, replan, busy, activity, cancel
         </div>
         <div className="dashboard-grid"><section className="card panel"><h2>Event overview</h2><p>{plan.overview}</p>{plan.assumptions.length > 0 && <><h3>Planning assumptions</h3><ul className="bullets">{plan.assumptions.map((note, index) => <li key={index}>{note}</li>)}</ul></>}</section>
           <section className="card panel" data-highlight-id="audit-findings"><h2>Risks requiring attention</h2><Findings plan={plan}/></section></div>
-        {activity.length > 0 && <div className="overview-agents"><AgentPanel activity={activity} busy={busy} cancel={cancel}/></div>}
       </>}
       {tab === "Budget" && <BudgetManager event={event} update={update}/>}
       {tab === "Schedule" && <TimelineManager key="schedule" plan={plan} update={editPlan} mode="schedule"/>}
@@ -153,7 +159,9 @@ export function Dashboard({event, update, remove, replan, busy, activity, cancel
         <section className="card panel"><h2>Revision history</h2>
           {event.versions.length === 0 && <p className="muted">No earlier plan versions are saved.</p>}
           {event.versions.map((version, index) => <div className="version" key={`${version.createdAt}-${index}`}><span>Version {version.version} · {dateLabel(version.createdAt)}</span><button className="button outline" onClick={() => restore(version)}>Restore</button></div>)}
-        </section></div><div className="voice-followup"><PlanEvidence plan={plan}/></div></>}
+        </section></div>
+        {activity.length > 0 && <div className="voice-followup"><AgentPanel activity={activity} busy={busy} cancel={cancel}/></div>}
+        <div className="voice-followup"><PlanEvidence plan={plan}/></div></>}
       {tab === "Vendors" && <section className="card panel"><h2>Vendor requirements</h2><p className="muted">Planning estimates. Confirm availability and pricing directly with suppliers.</p>
         {!plan.checklist.vendors.length && <p className="muted">No vendor requirements were listed.</p>}
         <div className="vendor-grid">{plan.checklist.vendors.map(vendor => <article key={vendor.id}><h3>{vendor.name}</h3><p><strong>Estimated quantity</strong> {vendor.quantity}</p><p>{vendor.requirements}</p><strong>Questions to ask</strong><ul className="bullets">{vendor.questions.map((question, index) => <li key={index}>{question}</li>)}</ul></article>)}</div>

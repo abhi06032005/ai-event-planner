@@ -529,7 +529,10 @@ export function AssistantProvider({children}: {children: ReactNode}) {
       speakMultilingual(replyText, lang);
     } catch (err) {
       if (!request.signal.aborted) {
-        const msg = err instanceof Error ? err.message : "Could not process your request.";
+        const rawMsg = err instanceof Error ? err.message : "Could not process your request.";
+        const msg = /failed to fetch/i.test(rawMsg)
+          ? "Could not reach the EventPilot assistant. Refresh or check your connection and try again."
+          : rawMsg;
         setAssistantError(msg);
         appendEntry({role: "assistant", text: msg, language: detected});
       }
