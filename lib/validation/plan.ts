@@ -22,7 +22,7 @@ export function dependencyErrors(nodes: Node[]) {
   return failures;
 }
 
-export function validatePlan(plan: Pick<Plan, "requirements" | "budget" | "schedule" | "checklist">, today?: string) {
+export function validatePlan(plan: Pick<Plan, "requirements" | "budget" | "schedule" | "checklist">, today?: string, elapsedIds: ReadonlySet<string> = new Set()) {
   const issues: Issue[] = [];
   const issue = (section: Section, affectedIds: string[], explanation: string, correction: string) => {
     if (issues.length < 100) issues.push({ section, affectedIds, explanation, correction, severity: "high" });
@@ -57,17 +57,17 @@ export function validatePlan(plan: Pick<Plan, "requirements" | "budget" | "sched
     if (activity.start >= activity.end || activity.start.slice(0, 10) !== requirements.date || activity.end.slice(0, 10) !== requirements.date) {
       issue("schedule", [activity.id], `${activity.title} has an invalid event time.`, "Set an end after the start, on the event date.");
     }
-    if (activity.phase === "event" && (
+    if (!elapsedIds.has(activity.id) && activity.phase === "event" && (
       (requirements.start && activity.start.slice(11) < requirements.start) ||
       (requirements.end && activity.end.slice(11) > requirements.end)
     )) issue("schedule", [activity.id], `${activity.title} falls outside the event hours.`, "Move the main activity inside the requested hours.");
-    if (activity.phase === "setup" && requirements.start && activity.end.slice(11) > requirements.start) {
+    if (!elapsedIds.has(activity.id) && activity.phase === "setup" && requirements.start && activity.end.slice(11) > requirements.start) {
       issue("schedule", [activity.id], `${activity.title} finishes after the event starts.`, "Finish setup before or at the requested start time.");
     }
-    if (activity.phase === "cleanup" && requirements.end && activity.start.slice(11) < requirements.end) {
+    if (!elapsedIds.has(activity.id) && activity.phase === "cleanup" && requirements.end && activity.start.slice(11) < requirements.end) {
       issue("schedule", [activity.id], `${activity.title} starts before the event ends.`, "Begin cleanup at or after the requested end time.");
     }
-    if (activity.capacity !== null && activity.capacity < requirements.guests) {
+    if (!elapsedIds.has(activity.id) && activity.capacity !== null && activity.capacity < requirements.guests) {
       issue("schedule", [activity.id], `${activity.title} lists capacity for ${activity.capacity} of ${requirements.guests} guests.`, "Provide sufficient capacity or an explicit rotation without conflicting attendance.");
     }
     for (const dependency of activity.dependencies) {

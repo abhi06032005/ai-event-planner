@@ -166,6 +166,29 @@ describe("Multi-agent orchestration", () => {
     expect(calls.checklist).toBe(0);
   });
 
+  it("preserves elapsed activities during same-day replanning", async () => {
+    const previous = fixture();
+    const revised = fixture();
+    revised.schedule.items[0].start = birthday.date + "T08:00";
+    revised.schedule.items[0].end = birthday.date + "T09:00";
+    const request: Replan = {previous, changes: {}, expenses: [], request: "A vendor is delayed", today: birthday.date, asOf: birthday.date + "T11:00"};
+    const {model} = fake(revised, {replanSections: ["schedule"]});
+    const plan = await runPlanner(model, {requirements: birthday, today: birthday.date, replan: request}, () => undefined, signal());
+    expect(plan.schedule.items.find(item => item.id === "activity-setup")).toEqual(previous.schedule.items[0]);
+  });
+
+  it("audits spending against individual retained budget categories", async () => {
+    const previous = fixture();
+    const revised = fixture();
+    revised.budget.categories = [{id: "replacement", name: "New supplies", total: birthday.budget, contingency: false, items: [{id: "new-cost", name: "Supplies", cost: birthday.budget}]}];
+    const request: Replan = {previous, changes: {}, expenses: [{id: "deposit", name: "Catering deposit", date: today, amount: 100, categoryId: "food"}], request: "Vendor cancellation", today};
+    const {model, calls} = fake(revised, {replanSections: ["budget"]});
+    const plan = await runPlanner(model, {requirements: birthday, today, replan: request}, () => undefined, signal());
+    expect(plan.status).toBe("needs-review");
+    expect(plan.validationIssues).toContainEqual(expect.objectContaining({section: "budget", explanation: expect.stringContaining("recorded spending is missing")}));
+    expect(calls.budget).toBe(3);
+  });
+
   it("reduces a budget by 20% while retaining the schedule, checklist and recorded spending", async () => {
     const previous = fixture();
     previous.schedule.items[0].locked = true;

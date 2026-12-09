@@ -850,8 +850,12 @@ export async function executeToolCall(
             : `Couldn't find schedule activity "${call.args.title}".`,
         };
       }
-      const existing = matches[0];
+      const existing = call.args.action === "add" ? undefined : matches[0];
+      if (existing?.locked && (call.args.action === "update" || call.args.action === "delete")) {
+        return {ok: false, status: "failed", steps, reply: "This activity is locked. Unlock it explicitly before editing or deleting it."};
+      }
       if (call.args.action === "delete") {
+        if (!existing) return {ok: false, status: "failed", steps, reply: "Activity not found."};
         if (!call.args.confirmed) {
           const prompt = `Confirm deleting schedule activity "${existing.title}"? Say yes or cancel.`;
           rt.setPendingConfirmation({message: prompt, toolCall: call});
@@ -917,15 +921,24 @@ export async function executeToolCall(
 
     case "update_event_details": {
       if (!current) return {ok: false, status: "failed", steps, reply: "Open an event first to update its details."};
-      if (call.args.guests || call.args.date) {
+      if (call.args.guests !== undefined || call.args.date !== undefined || call.args.location !== undefined ||
+          call.args.details !== undefined || call.args.priorities !== undefined || call.args.dietary !== undefined ||
+          call.args.accessibility !== undefined || call.args.setting !== undefined || call.args.start !== undefined || call.args.end !== undefined) {
+        if (call.args.name && call.args.name !== current.name) return {ok: false, status: "failed", steps, reply: "Please rename the event separately so the replanning proposal preserves the correct event identity."};
         return executeToolCall({
           name: "replan_event",
           args: {
             ...(call.args.guests ? {guests: call.args.guests} : {}),
             ...(call.args.date ? {date: call.args.date} : {}),
             ...(call.args.setting !== undefined ? {setting: call.args.setting} : {}),
-            ...(call.args.priorities ? {priorities: call.args.priorities} : {}),
-            request: "Update event requirements and keep schedule/budget aligned.",
+            ...(call.args.priorities !== undefined ? {priorities: call.args.priorities} : {}),
+            ...(call.args.location !== undefined ? {location: call.args.location} : {}),
+            ...(call.args.details !== undefined ? {details: call.args.details} : {}),
+            ...(call.args.dietary !== undefined ? {dietary: call.args.dietary} : {}),
+            ...(call.args.accessibility !== undefined ? {accessibility: call.args.accessibility} : {}),
+            ...(call.args.start !== undefined ? {start: call.args.start} : {}),
+            ...(call.args.end !== undefined ? {end: call.args.end} : {}),
+            request: "Update event requirements and keep schedule, budget, vendors and preparation aligned.",
           },
         }, lang, rt);
       }
@@ -1009,7 +1022,13 @@ export async function executeToolCall(
         ...(targetBudgetMinor !== undefined ? {budget: targetBudgetMinor} : {}),
         ...(call.args.date ? {date: resolveDateInput(call.args.date, current.plan.requirements.date)} : {}),
         ...(call.args.setting !== undefined ? {setting: call.args.setting} : {}),
-        ...(call.args.priorities ? {priorities: call.args.priorities} : {}),
+        ...(call.args.priorities !== undefined ? {priorities: call.args.priorities} : {}),
+        ...(call.args.location !== undefined ? {location: call.args.location} : {}),
+        ...(call.args.details !== undefined ? {details: call.args.details} : {}),
+        ...(call.args.dietary !== undefined ? {dietary: call.args.dietary} : {}),
+        ...(call.args.accessibility !== undefined ? {accessibility: call.args.accessibility} : {}),
+        ...(call.args.start !== undefined ? {start: call.args.start ? resolveTimeInput(call.args.start, current.plan.requirements.start) : ""} : {}),
+        ...(call.args.end !== undefined ? {end: call.args.end ? resolveTimeInput(call.args.end, current.plan.requirements.end) : ""} : {}),
       };
       steps.push("Launching Mastermind, Workhorse, and Devil's Advocate for What-If replanning");
       const proposal = await rt.runReplan({

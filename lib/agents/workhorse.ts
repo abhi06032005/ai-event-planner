@@ -14,7 +14,7 @@ export function execute<K extends Section>(model: Model, section: K, input: {
   task: Task; requirements: Requirements; today: string; context: Partial<Sections>; issues: Issue[]; commitments?: unknown; assumptions: string[];
 }) {
   return model(
-    "You are Workhorse, the event planning execution specialist. Execute only the assigned section. Use the supplied section context for prerequisites. For corrections, revise using every actionable finding and retain stable IDs for existing entries. Preserve locked and completed entries. " + guidance[section],
+    "You are Workhorse, the event planning execution specialist. Execute only the assigned section. Use the supplied section context for prerequisites. For corrections, revise using every actionable finding and retain stable IDs for existing entries. Preserve locked and completed entries. When commitments.asOf is present, retain elapsed schedule activities and schedule new or moved activities in the remaining event window. Address any disruption in commitments.request with concrete fallback options, responsible tasks, and feasible estimates; never claim a booking or contact was made. " + guidance[section],
     {...input, budgetDisplay: budgetSummary(input.requirements.budget, input.requirements.currency)},
     schemas[section],
   );

@@ -98,8 +98,10 @@ export const Expense = z.object({id, name: title, categoryId: id.nullable(), amo
 export const ReplanRequest = z.object({
   previous: EventPlan, expenses: z.array(Expense).max(250),
   changes: z.object({guests: guests.optional(), budget: cost.min(1).optional(), date: date.optional(),
-    setting: setting.optional(), priorities: input.optional()}),
-  request: z.string().trim().max(1000), today: date,
+    setting: setting.optional(), priorities: input.optional(), location: z.string().trim().max(160).optional(),
+    details: input.optional(), dietary: input.optional(), accessibility: input.optional(),
+    start: z.union([time, z.literal("")]).optional(), end: z.union([time, z.literal("")]).optional()}),
+  request: z.string().trim().max(1000), today: date, asOf: datetime.optional(),
 }).refine(value => value.request || Object.keys(value.changes).length, "Describe what you’d like to change.");
 
 export const GenerateRequest = z.object({requirements: EventRequirements, today: date});

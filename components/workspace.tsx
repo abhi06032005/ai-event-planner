@@ -55,6 +55,8 @@ const quickUpdates = [
   {label: "Food +₹5,000", prompt: "Increase food budget by 5000 from decoration"},
   {label: "Remaining tasks", prompt: "Show me the remaining tasks"},
   {label: "Check conflicts", prompt: "Check everything for schedule conflicts and budget health"},
+  {label: "Vendor cancellation", prompt: "What if our catering vendor cancels at the last minute? Propose a replacement plan without inventing confirmed bookings."},
+  {label: "Rain contingency", prompt: "What if heavy rain disrupts the event? Prepare a safe fallback plan and identify costs and schedule changes."},
 ] as const;
 
 export function Workspace() {

@@ -250,7 +250,7 @@ export function AssistantProvider({children}: {children: ReactNode}) {
 
     try {
       const plan = await requestPlan(
-        payload,
+        "previous" in payload ? {...payload, asOf: new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 16)} : payload,
         item => {
           logRef.current = [...logRef.current, item].slice(-200);
           setActivity(logRef.current);

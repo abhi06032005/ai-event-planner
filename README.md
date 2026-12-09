@@ -140,3 +140,7 @@ $env:PLAYWRIGHT_CHANNEL="msedge"; npm run test:e2e
 - Assistant JSON requests are limited to 384,000 bytes before schema validation, including streamed uploads. Provider error details are not returned to clients.
 - Run `npm test` for regression cases in `tests/evaluation-regression.test.ts`.
 - In-memory rate limiting is per server instance, not distributed. Prompt guardrails are not proof of injection resistance; vendor estimates remain advisory.
+
+## Handling last-minute event changes
+
+Voice and What-If commands can propose changes to guests, budgets, dates, venue, timing, dietary and accessibility requirements, vendor cancellations and weather disruption. All structural voice updates go through the three-agent proposal workflow. An audit can trigger corrections to sections omitted from initial delegation. Recorded expense categories must remain funded or the plan is flagged for review. For same-day replans, the device's local clock (assumed to match venue time) preserves elapsed activities; new or moved activities cannot start in the past. Supplier availability and incident response are advisory, not live bookings or emergency dispatch. Review proposals before applying.

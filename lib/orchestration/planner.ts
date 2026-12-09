@@ -17,10 +17,10 @@ function requirementsForReplan(original: Requirements, interpreted: Requirements
   return result.data;
 }
 
-function keepCommitments<K extends Section>(section: K, updated: Sections[K], previous?: Plan): Sections[K] {
+function keepCommitments<K extends Section>(section: K, updated: Sections[K], previous?: Plan, cutoff?: string): Sections[K] {
   if (section === "schedule") {
     const {items} = updated as Sections["schedule"];
-    const locked = previous?.schedule.items.filter(item => item.locked) ?? [];
+    const locked = previous?.schedule.items.filter(item => item.locked || (cutoff !== undefined && item.end <= cutoff)) ?? [];
     const preserved = new Set(locked.map(item => item.id));
     return {items: [...locked, ...items.filter(item => !preserved.has(item.id)).map(item => ({...item, locked: false}))]} as Sections[K];
   }
@@ -67,6 +67,10 @@ export async function runPlanner(
   const brief = revision ?? await delegate(model, input.requirements, today);
   const requirements = revision && replan ? requirementsForReplan(input.requirements, revision.requirements, replan) : input.requirements;
   const tasks = brief.tasks;
+  // A live replan must retain elapsed activities on the same event date.
+  const cutoff = replan?.asOf && previous?.requirements.date === requirements.date &&
+    replan.asOf.slice(0, 10) === today && requirements.date === today ? replan.asOf : undefined;
+  const elapsedIds = new Set(previous?.schedule.items.filter(item => cutoff && item.end <= cutoff).map(item => item.id) ?? []);
   if ((new Set(tasks.map(task => task.id)).size !== tasks.length) ||
       (new Set(tasks.map(task => task.section)).size !== tasks.length) ||
       (!previous && tasks.length !== 3) || dependencyErrors(tasks).size) {
@@ -84,7 +88,7 @@ export async function runPlanner(
   update("mastermind", "completed", "completed", tasks.length ? "Delegation complete." : "The existing sections can be retained for this change.");
 
   const state: Partial<Sections> = previous ? {budget: previous.budget, schedule: previous.schedule, checklist: previous.checklist} : {};
-  const commitments = replan ? {expenses: replan.expenses, changes: replan.changes, request: replan.request} : undefined;
+  const commitments = replan ? {expenses: replan.expenses, changes: replan.changes, request: replan.request, asOf: cutoff} : undefined;
   const revisions: Plan["revisions"] = [];
   const runTasks = async (selected: Task[], issues: Issue[], correcting: boolean) => {
     const pending = new Map(selected.map(task => [task.id, task]));
@@ -98,7 +102,7 @@ export async function runPlanner(
           task, requirements, today, context: state, assumptions: brief.assumptions,
           issues: issues.filter(issue => issue.section === section), commitments,
         });
-        const delivered = keepCommitments(section, output, previous);
+        const delivered = keepCommitments(section, output, previous, cutoff);
         update("workhorse", correcting ? "revising" : "working", correcting ? "revised" : "completed", `${names[section]} section delivered.`, section);
         onPartial?.({section, data: delivered} as PartialSectionUpdate);
         return {section, output: delivered, id: task.id};
@@ -121,7 +125,16 @@ export async function runPlanner(
       requirements, overview: brief.overview, assumptions: brief.assumptions, risks: brief.risks, tasks,
       budget: state.budget, schedule: state.schedule, checklist: state.checklist,
     };
-    const validationIssues = validatePlan(candidate, today);
+    const validationIssues = validatePlan(candidate, today, elapsedIds);
+    if (cutoff) {
+      const previousItems = new Map(previous?.schedule.items.map(item => [item.id, item]) ?? []);
+      for (const item of candidate.schedule.items) {
+        if (elapsedIds.has(item.id) || item.start >= cutoff || validationIssues.length >= 100) continue;
+        const old = previousItems.get(item.id);
+        if (!old || old.start !== item.start) validationIssues.push({section: "schedule", affectedIds: [item.id], severity: "high",
+          explanation: `The revised activity “${item.title}” starts before the live replanning time.`, correction: "Place new or moved activities in the remaining event window."});
+      }
+    }
     if (previous && previous.requirements.date !== requirements.date) {
       for (const task of previous.checklist.items.filter(item => item.locked || item.completed)) {
         if (!task.activityId) continue;
@@ -136,6 +149,17 @@ export async function runPlanner(
     }
     if (replan && replan.expenses.reduce((sum, item) => sum + item.amount, 0) > requirements.budget) {
       validationIssues.unshift({section: "budget", affectedIds: [], severity: "high", explanation: "Recorded expenses already exceed the revised budget.", correction: "Increase the budget or review existing commitments."});
+    }
+    if (replan) {
+      const spentByCategory = new Map<string, number>();
+      for (const expense of replan.expenses) if (expense.categoryId) spentByCategory.set(expense.categoryId, (spentByCategory.get(expense.categoryId) ?? 0) + expense.amount);
+      for (const [id, spent] of spentByCategory) {
+        if (validationIssues.length >= 100) break;
+        const category = candidate.budget.categories.find(item => item.id === id);
+        if (!category || category.total < spent) validationIssues.push({section: "budget", affectedIds: [id], severity: "high",
+          explanation: category ? `Recorded spending already exceeds the revised allocation for ${category.name}.` : "A budget category with recorded spending is missing from the revised plan.",
+          correction: "Retain the original category ID and allocate at least the recorded spending, or flag the budget as infeasible."});
+      }
     }
     update("auditor", "reviewing", "audit", round ? "Checking the revised plan independently." : "Checking feasibility, budget, timing and requirements.");
     let result: Plan["audit"];
@@ -175,6 +199,21 @@ export async function runPlanner(
     if (score <= bestScore) { best = plan; bestScore = score; }
 
     const affected = tasks.filter(task => findings.some(finding => finding.section === task.section));
+    // An audit may discover an affected section that Mastermind did not initially delegate.
+    if (previous) {
+      for (const section of ["budget", "schedule", "checklist"] as const) {
+        if (!findings.some(finding => finding.section === section) || affected.some(task => task.section === section)) continue;
+        let id = `repair-${section}`;
+        while (tasks.some(task => task.id === id)) id += "-new";
+        affected.push({id, section, description: `Resolve audit findings in ${section}.`, dependencies: [], priority: "high", constraints: [], acceptanceCriteria: ["Resolve actionable audit findings while preserving existing commitments."]});
+      }
+      const repairSchedule = affected.find(task => task.section === "schedule");
+      const repairChecklist = affected.findIndex(task => task.section === "checklist");
+      if (repairSchedule && repairChecklist >= 0) {
+        const task = affected[repairChecklist];
+        affected[repairChecklist] = {...task, dependencies: [...new Set([...task.dependencies, repairSchedule.id])]};
+      }
+    }
     if (round === 2 || !affected.length) break;
     for (const task of affected) update("workhorse", "revising", "revision", `${names[task.section]}: ${findings.filter(finding => finding.section === task.section).slice(0, 1).map(finding => finding.correction).join("").slice(0, 740)}`, task.section);
     try {
