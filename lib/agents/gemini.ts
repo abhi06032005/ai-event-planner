@@ -49,7 +49,7 @@ export function gemini(apiKey: string, model: string, signal: AbortSignal, onQuo
         throw error;
       }
       const timeout = AbortSignal.timeout(25_000);
-      const activeModel = attempt > 0 && model !== "gemini-2.5-flash" ? "gemini-2.5-flash" : model;
+      const activeModel = attempt > 0 && model !== "gemini-3.1-flash-lite" ? "gemini-3.1-flash-lite" : model;
       try {
         const result = await client.models.generateContent({
           model: activeModel, contents: JSON.stringify(input),
