@@ -249,6 +249,11 @@ export function Workspace() {
   const compactWorkspace = !!current || !!draft || isBusyState;
   const livePanelRef = useRef<HTMLElement>(null);
   const intakePanelRef = useRef<HTMLElement>(null);
+  const conversationRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const thread = conversationRef.current;
+    if (thread) thread.scrollTop = thread.scrollHeight;
+  }, [conversation, busy]);
   useEffect(() => {
     const target = busy ? livePanelRef.current : intakeVisible ? intakePanelRef.current : null;
     if (!target || target.getBoundingClientRect().top < window.innerHeight * .65) return;
@@ -339,7 +344,7 @@ export function Workspace() {
 
             <p className="voice-reply" aria-live="polite">{displayReply}</p>
 
-            {conversation.length > 0 && <div className="conversation-thread" role="log" aria-label="Planning conversation" aria-live="polite">
+            {conversation.length > 0 && <div ref={conversationRef} className="conversation-thread" role="log" aria-label="Planning conversation" aria-live="polite">
               {conversation.slice(-6).map(turn => <div className={`conversation-message conversation-${turn.role}`} key={turn.id}><small>{turn.role === "user" ? "You" : "EventPilot"}</small><p>{turn.text}</p></div>)}
               {isBusyState && <div className="conversation-thinking"><i/> {busy ? "Planning crew is working" : statusText[assistantState]}</div>}
             </div>}

@@ -1,5 +1,23 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { birthday, fixture } from "../fixtures";
+
+async function register(page: Page, username = `test_${crypto.randomUUID().slice(0, 12)}`) {
+  await page.goto("/");
+  await page.getByRole("button", {name: "New here? Create account"}).click();
+  await page.getByLabel("Username").fill(username);
+  await page.getByLabel("Password").fill("secret123");
+  await page.getByRole("button", {name: "Create account", exact: true}).click();
+  await expect(page.getByRole("button", {name: `Sign out (${username})`})).toBeVisible();
+}
+async function seed(page: Page, events: unknown[]) {
+  for (const event of events) {
+    const response = await page.request.post("/api/events", {headers: {origin: new URL(page.url()).origin}, data: {action: "import", event}});
+    expect(response.ok()).toBeTruthy();
+  }
+}
+test.beforeEach(async ({page}, info) => {
+  if (!info.title.startsWith("username and password") && !info.title.startsWith("anonymous access")) await register(page);
+});
 
 test("desktop planning, event edits, replan, export and local persistence", async ({page}) => {
   let generations = 0;
@@ -94,9 +112,7 @@ test("saved events remain independent and restoring a version preserves expenses
   const newer = fixture({...birthday, guests: 150});
   newer.version = 2;
   const wedding = fixture({...birthday, type: "Wedding", name: "Park Wedding", guests: 300, budget: 80_000_000});
-  await page.addInitScript(events => {
-    if (localStorage.getItem("eventpilot.events.v1") === null) localStorage.setItem("eventpilot.events.v1", JSON.stringify(events));
-  }, [
+  await seed(page, [
     {id: "first", name: birthday.name, plan: newer, versions: [prior], expenses: [{id: "deposit", name: "Deposit", categoryId: "food", date: birthday.date, amount: 50000}]},
     {id: "second", name: "Park Wedding", plan: wedding, versions: [], expenses: []},
   ]);
@@ -194,7 +210,7 @@ test("interactive draft, voice plan generation, reload and session isolation", a
 
   const another = await browser.newPage();
   try {
-    await another.goto(page.url());
+    await register(another);
     await another.getByRole("button", {name: "Saved events"}).click();
     await expect(another.getByText("No saved plans yet.")).toBeVisible();
   } finally {await another.close();}
@@ -255,14 +271,12 @@ test("unified voice update bar executes Hinglish budget redistribution, undo, an
       {id: "decor", name: "Decoration", total: 2_000_000, contingency: false, items: [{id: "d1", name: "Decor", cost: 2_000_000}]},
     ],
   };
-  await page.addInitScript(events => {
-    if (localStorage.getItem("eventpilot.events.v1") === null) {
-      localStorage.setItem("eventpilot.events.v1", JSON.stringify(events));
-    }
+  await seed(page, [{id: "v2-event", name: birthday.name, plan: multiPlan, versions: [], expenses: []}]);
+  await page.addInitScript(() => {
     Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
       value: async () => { throw Object.assign(new Error("Permission denied"), {name: "NotAllowedError"}); },
     });
-  }, [{id: "v2-event", name: birthday.name, plan: multiPlan, versions: [], expenses: []}]);
+  });
 
   await page.route("**/api/assistant", async route => {
     const body = route.request().postDataJSON();
@@ -318,13 +332,7 @@ test("username and password accounts isolate saved events per user", async ({pag
     return route.fulfill({contentType: "application/x-ndjson", body: JSON.stringify({type: "result", plan: fixture(requirements)}) + "\n"});
   });
 
-  await page.goto("/");
-  await page.getByRole("button", {name: "Sign in", exact: true}).click();
-  await page.getByRole("region", {name: "Account sign in"}).locator(".update-tools").getByRole("button", {name: "Create account"}).click();
-  await page.getByLabel("Username").fill(alice);
-  await page.getByLabel("Password").fill("secret123");
-  await page.getByRole("region", {name: "Account sign in"}).locator("form").getByRole("button", {name: "Create account"}).click();
-  await expect(page.getByRole("button", {name: `Sign out (${alice})`})).toBeVisible();
+  await register(page, alice);
 
   await page.getByText("Use the event form").click();
   await page.getByRole("button", {name: "Sample: Birthday"}).click();
@@ -334,25 +342,32 @@ test("username and password accounts isolate saved events per user", async ({pag
   await expect(page.getByRole("heading", {name: "Alice Birthday"})).toBeVisible();
 
   await page.getByRole("button", {name: `Sign out (${alice})`}).click();
-  await page.getByRole("navigation", {name: "Workspace"}).getByRole("button", {name: /Saved events/}).click();
-  await expect(page.getByText("No saved plans yet.")).toBeVisible();
-
-  await page.getByRole("button", {name: "Sign in", exact: true}).click();
-  await page.getByRole("region", {name: "Account sign in"}).locator(".update-tools").getByRole("button", {name: "Create account"}).click();
-  await page.getByLabel("Username").fill(bob);
-  await page.getByLabel("Password").fill("secret123");
-  await page.getByRole("region", {name: "Account sign in"}).locator("form").getByRole("button", {name: "Create account"}).click();
-  await expect(page.getByRole("button", {name: `Sign out (${bob})`})).toBeVisible();
+  await expect(page.getByRole("heading", {name: "Welcome back"})).toBeVisible();
+  await register(page, bob);
   await page.getByRole("navigation", {name: "Workspace"}).getByRole("button", {name: /Saved events/}).click();
   await expect(page.getByText("No saved plans yet.")).toBeVisible();
 
   await page.getByRole("button", {name: `Sign out (${bob})`}).click();
-  await page.getByRole("button", {name: "Sign in", exact: true}).click();
+  await expect(page.getByRole("heading", {name: "Welcome back"})).toBeVisible();
   await page.getByLabel("Username").fill(alice);
   await page.getByLabel("Password").fill("secret123");
-  await page.getByRole("region", {name: "Account sign in"}).locator("form").getByRole("button", {name: "Sign in"}).click();
+  await page.getByRole("button", {name: "Sign in", exact: true}).click();
   await expect(page.getByRole("button", {name: `Sign out (${alice})`})).toBeVisible();
   await page.getByRole("navigation", {name: "Workspace"}).getByRole("button", {name: /Saved events/}).click();
   await expect(page.getByRole("button", {name: /Alice Birthday/})).toBeVisible();
 });
 
+
+test("anonymous access is rejected by the workspace and protected APIs", async ({page}) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", {name: "Welcome back"})).toBeVisible();
+  await expect(page.getByRole("textbox", {name: "Voice command"})).toHaveCount(0);
+  const origin = new URL(page.url()).origin;
+  expect((await page.request.get("/api/events")).status()).toBe(401);
+  for (const route of ["events", "assistant", "plan", "voice"]) {
+    const response = await page.request.post("/api/" + route, {headers: {origin}, data: {}});
+    expect(response.status()).toBe(401);
+  }
+  await page.goto("/example");
+  await expect(page.getByRole("heading", {name: "Welcome back"})).toBeVisible();
+});
