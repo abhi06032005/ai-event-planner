@@ -53,10 +53,19 @@ export async function GET(request: NextRequest) {
   const previousToken = tokenFor(request);
   const token = previousToken ?? randomUUID();
   try {
-    const rows = await database().savedEvent.findMany({
-      where: {owner: ownerFor(token)}, orderBy: {updatedAt: "desc"},
-      select: {revision: true, data: true},
-    });
+    let rows;
+    try {
+      rows = await database().savedEvent.findMany({
+        where: {owner: ownerFor(token)}, orderBy: {updatedAt: "desc"},
+        select: {revision: true, data: true},
+      });
+    } catch {
+      await new Promise(resolve => setTimeout(resolve, 600));
+      rows = await database().savedEvent.findMany({
+        where: {owner: ownerFor(token)}, orderBy: {updatedAt: "desc"},
+        select: {revision: true, data: true},
+      });
+    }
     const response = json({events: rows.map(row => ({revision: row.revision, event: SavedEvent.parse(row.data)}))});
     if (!previousToken) response.cookies.set(cookieName, token, {
       httpOnly: true, secure: request.nextUrl.protocol === "https:", sameSite: "strict", path: "/", maxAge: 31_536_000,

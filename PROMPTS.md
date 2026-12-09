@@ -1,10 +1,10 @@
 # Documented AI Prompts & Agent Contracts
 
-EventPilot AI orchestrates three specialized Gemini agents — **Mastermind**, **Workhorse**, and **Devil's Advocate** — plus a fallback **Voice Transcription** prompt. Every call uses Google GenAI structured JSON output (`responseMimeType: "application/json"`, `responseJsonSchema`) validated locally with strict **Zod** schemas.
+EventPilot AI orchestrates three specialized planning agents — **Mastermind**, **Workhorse**, and **Devil's Advocate** — plus **Voice Transcription** and an **Autonomous Tool-Calling Assistant**. Calls execute with **Groq (`openai/gpt-oss-120b`)** primary and **Google Gemini (`@google/genai`)** automatic fallback on rate limits (`429`) or transient `5xx` responses, validated locally with strict **Zod** schemas.
 
 ---
 
-## 1. Global Guardrail Wrapper (`lib/agents/gemini.ts`)
+## 1. Global Guardrail Wrapper (`lib/agents/gemini.ts` & `lib/agents/groq-model.ts`)
 
 Prepended to every planning agent system instruction to prevent prompt injection from user-entered free text (`details`, `instructions`, `priorities`, or What-If requests):
 
@@ -86,7 +86,7 @@ You are Devil's Advocate, an independent event planning auditor. UNIT RULE: All 
 
 Uses **Groq Whisper (`whisper-large-v3-turbo`)** at `https://api.groq.com/openai/v1/audio/transcriptions` (with Gemini fallback when `GROQ_API_KEY` is absent):
 - Intentionally **omits the `language` parameter** and requests `response_format="verbose_json"` so Whisper automatically detects **English, Hindi, Hinglish, Marathi, Kannada**, and other supported languages while preserving original phrasing and script rather than translating everything to English.
-- On the client (`components/voice/use-recording.ts`), Web Audio `AnalyserNode` drives a live 16-bar microphone waveform and performs RMS silence detection (auto-submitting after a ~1.4s pause following speech).
+- On the client (`components/voice/use-recording.ts`), Web Audio `AnalyserNode` drives a live 16-bar microphone waveform and performs adaptive RMS silence detection (auto-submitting after a ~1.1s pause following speech).
 
 ---
 

@@ -144,6 +144,7 @@ export function database(): DatabaseClient {
     const pool = shared.eventPilotPgPool ??= new Pool({
       connectionString: url,
       idleTimeoutMillis: 10_000,
+      connectionTimeoutMillis: 15_000,
     });
     attachDatabasePool(pool);
     const adapter = new PrismaPg(pool);
