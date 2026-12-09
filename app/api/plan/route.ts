@@ -1,4 +1,5 @@
 import { gemini, PlanningError } from "@/lib/agents/gemini";
+import { groqPlannerModel } from "@/lib/agents/groq-model";
 import { runPlanner } from "@/lib/orchestration/planner";
 import { GenerateRequest, ReplanRequest, validRequirements, type Activity, type StreamEvent } from "@/lib/schemas/plan";
 
@@ -32,8 +33,9 @@ async function readPayload(request: Request): Promise<unknown> {
 export async function POST(request: Request) {
   const origin = request.headers.get("origin");
   if (!origin || URL.parse(origin)?.host !== request.headers.get("host")) return error("Use the EventPilot AI workspace to generate plans.", 403);
+  const groqKey = process.env.GROQ_API_KEY?.trim();
   const key = process.env.GEMINI_API_KEY?.trim();
-  if (!key) return error("Gemini isn’t configured. Set GEMINI_API_KEY on the server and try again.", 503);
+  if (!groqKey && !key) return error("Gemini isn’t configured. Set GEMINI_API_KEY or GROQ_API_KEY on the server and try again.", 503);
 
   let payload: unknown;
   try { payload = await readPayload(request); }
@@ -69,12 +71,14 @@ export async function POST(request: Request) {
       };
       try {
         let lastQuotaNote = 0;
-        const model = gemini(key, process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite", signal, () => {
-          if (Date.now() - lastQuotaNote < 1000) return;
-          lastQuotaNote = Date.now();
-          send({type: "activity", activity: {agent: lastAgent, status: "waiting", kind: "workflow", at: new Date().toISOString(),
-            message: "Waiting for the next Gemini request slot to stay within the configured quota."}});
-        });
+        const model = groqKey
+          ? groqPlannerModel(groqKey, process.env.GROQ_CHAT_MODEL?.trim() || "openai/gpt-oss-120b", signal)
+          : gemini(key!, process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite", signal, () => {
+              if (Date.now() - lastQuotaNote < 1000) return;
+              lastQuotaNote = Date.now();
+              send({type: "activity", activity: {agent: lastAgent, status: "waiting", kind: "workflow", at: new Date().toISOString(),
+                message: "Waiting for the next Gemini request slot to stay within the configured quota."}});
+            });
         const plan = await runPlanner(model, {requirements, today, replan: replan.data}, activity => {
           lastAgent = activity.agent;
           send({type: "activity", activity});

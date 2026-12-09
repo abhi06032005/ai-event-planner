@@ -53,6 +53,9 @@ export function Workspace() {
     cancelActiveWork,
     sendAssistantText,
     toggleFloatingVoice,
+    assistantState,
+    assistantError,
+    conversation,
   } = useAssistant();
   const {events, select, save, remove, ready} = store;
   const [reply, setReply] = useState<string>(opening);
@@ -373,8 +376,13 @@ export function Workspace() {
       return;
     }
     if (/^(?:new event|(?:(?:plan|create|start|organize)(?: (?:a|an|new|my))?\s+.+))$/.test(command)) {
+      const parsedStarter = starterDetails(text);
+      if (!voice.enabled && parsedStarter.type && parsedStarter.date && parsedStarter.guests && parsedStarter.budget) {
+        void sendAssistantText(text);
+        return;
+      }
       select(); setScreen("new"); setNotice(""); setActivity([]);
-      stage(starterDetails(text));
+      stage(parsedStarter);
       return;
     }
     if (draft) {
@@ -421,9 +429,38 @@ export function Workspace() {
   const latest = activity.at(-1);
   const featuredAgent = busy ? latest?.agent ?? "mastermind" : speaker;
   const handoffLine = busy && latest ? agentGreeting(latest) : "";
-  const phase = recording.status !== "idle" ? recording.status : voice.phase === "idle" && busy ? "planning" : voice.phase;
-  const phaseLabel = {planning: "Agents working", listening: "Listening", speaking: "Speaking", idle: "Ready to listen",
-    opening: "Opening microphone", recording: "Recording", transcribing: "Transcribing recording"}[phase];
+  const latestAssistantTurn = conversation.findLast(item => item.role === "assistant");
+  const isAssistantWorking = assistantState !== "idle" && assistantState !== "error";
+  const displayReply =
+    assistantState !== "idle" && latestAssistantTurn?.text
+      ? latestAssistantTurn.text
+      : reply !== opening
+        ? reply
+        : latestAssistantTurn?.text ?? reply;
+
+  const phase =
+    assistantState === "listening" || assistantState === "opening" ? "listening" :
+    assistantState === "transcribing" ? "transcribing" :
+    assistantState === "speaking" ? "speaking" :
+    assistantState === "processing" || assistantState === "executing" || busy ? "planning" :
+    recording.status !== "idle" ? recording.status : voice.phase;
+  const phaseLabel = {
+    planning: busy ? "Agents working" : "Thinking & acting",
+    listening: "Listening",
+    speaking: "Speaking",
+    idle: "Ready to listen",
+    opening: "Opening microphone",
+    recording: "Recording",
+    transcribing: "Transcribing with Whisper",
+  }[phase];
+  const heroSpeakingActive = voice.enabled || assistantState === "listening" || assistantState === "opening";
+  function handleHeroVoiceButton() {
+    if (isAssistantWorking) {
+      toggleFloatingVoice();
+      return;
+    }
+    voice.toggle();
+  }
   const visibleActivity = activity.length ? activity : current?.activity ?? [];
   const fields = draft ? [
     {label: "Event", value: draft.type, icon: Sparkles},
@@ -445,18 +482,18 @@ export function Workspace() {
     <main id="main-content" className="voice-page">
       {store.error && <div className="notice error no-print" role="alert">{store.error} <button className="text-button" onClick={store.retry}>Retry storage</button></div>}
       {notice && <div className="notice error no-print" role="alert">{notice}</div>}
-      <section aria-label="Voice assistant" data-agent={featuredAgent} className={"voice-hero no-print " + (current || screen === "events" ? "compact-voice " : "") + "state-" + phase + (voice.detectingSpeech ? " speech-detected" : "")}>
+      <section aria-label="Voice assistant" data-agent={featuredAgent} className={"voice-hero no-print " + (current || screen === "events" ? "compact-voice " : "") + "state-" + phase + (voice.detectingSpeech || assistantState === "listening" ? " speech-detected" : "")}>
         <div className="voice-copy">
           <div className="voice-status"><i/> {phaseLabel}{busy && phase !== "planning" && <span className="voice-run-dot" title="Agents are working"/>}</div>
           {!current && screen !== "events" ? <h1>Plan out <em>loud.</em></h1> : <h2>Voice assistant</h2>}
           <span className="speaker-name">{personas[featuredAgent].name}</span>
-          <p className="voice-reply" aria-live="polite">{busy && latest ? [handoffLine, latest.message].filter(Boolean).join(" ") : reply}</p>
+          <p className="voice-reply" aria-live="polite">{busy && latest ? [handoffLine, latest.message].filter(Boolean).join(" ") : displayReply}</p>
           {(voice.interim || heard) && <p className={"voice-transcript " + (voice.interim ? "interim" : "")}><Volume2 size={14}/> {voice.interim || heard}{voice.interim && <span className="typing-caret" aria-hidden="true"/>}</p>}
-          {voice.error && <p className="voice-error" role="alert">{voice.error}</p>}
+          {(voice.error || assistantError) && <p className="voice-error" role="alert">{voice.error || assistantError}</p>}
           {recording.error && <p className="voice-error" role="alert">{recording.error}</p>}
           <div className="voice-actions">
-            <button className="talk-button" aria-label={voice.enabled ? "Turn microphone off" : "Start speaking"} onClick={voice.toggle} disabled={recording.status !== "idle"}>
-              {voice.enabled ? <MicOff size={19}/> : <Mic size={19}/>} {voice.enabled ? "Mic on" : "Start speaking"}
+            <button className="talk-button" aria-label={heroSpeakingActive ? "Turn microphone off" : "Start speaking"} onClick={handleHeroVoiceButton} disabled={recording.status !== "idle"}>
+              {heroSpeakingActive ? <MicOff size={19}/> : <Mic size={19}/>} {assistantState === "listening" || assistantState === "opening" ? "Listening · Stop" : voice.enabled ? "Mic on" : "Start speaking"}
             </button>
             <button className="voice-icon" aria-label="Type a command" aria-expanded={keyboard} onClick={typeCommand}><Keyboard size={20}/></button>
             <button className="voice-icon" aria-label="Show voice commands" aria-expanded={help} onClick={() => setHelp(!help)}><CircleHelp size={20}/></button>

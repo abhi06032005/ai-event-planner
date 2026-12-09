@@ -89,7 +89,7 @@ export function useRecording(
       return;
     }
     const autoVad = override?.autoSubmitOnSilence ?? optionsRef.current?.autoSubmitOnSilence ?? false;
-    const silenceMs = optionsRef.current?.silenceMs ?? 1100;
+    const silenceMs = optionsRef.current?.silenceMs ?? 950;
     const maxDurationMs = optionsRef.current?.maxDurationMs ?? 20_000;
 
     // Create & unlock AudioContext synchronously within the user click gesture before awaiting getUserMedia.
@@ -107,9 +107,7 @@ export function useRecording(
     setStatus("opening");
     let stream: MediaStream | undefined;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true},
-      });
+      stream = await navigator.mediaDevices.getUserMedia({audio: true});
       if (attempt.current !== id) {
         stopTracks(stream);
         void preAudioCtx?.close().catch(() => undefined);
@@ -148,17 +146,17 @@ export function useRecording(
             const rms = Math.sqrt(sumSquares / timeDomain.length);
             const now = performance.now();
 
-            // Calibrate ambient noise floor smoothly during initial 300ms or quiet periods.
+            // Calibrate ambient noise floor smoothly during initial 300ms.
             if (!speechStartedAt && now - openedAt < 300) {
               noiseFloor = noiseFloor * 0.8 + rms * 0.2;
             }
-            const threshold = Math.min(0.025, Math.max(0.007, noiseFloor * 2.2));
+            const threshold = Math.min(0.02, Math.max(0.004, noiseFloor * 1.8));
             const active = rms > threshold;
 
             if (active) {
               if (!speechStartedAt) speechStartedAt = now;
               lastVoiceAt = now;
-              if (now - speechStartedAt >= 180) clip.hasSpeech = true;
+              if (now - speechStartedAt >= 100) clip.hasSpeech = true;
             }
             if (now - lastFrameUi >= 55) {
               lastFrameUi = now;
@@ -173,12 +171,12 @@ export function useRecording(
               setLevels(nextLevels);
             }
             // Automatically turn off recording once the user pauses after speaking (Gemini Live feel).
-            if (autoVad && clip.hasSpeech && now - lastVoiceAt >= silenceMs && now - speechStartedAt >= 400) {
+            if (autoVad && clip.hasSpeech && now - lastVoiceAt >= silenceMs && now - speechStartedAt >= 350) {
               recorder.stop();
               return;
             }
-            // Automatically stop if the mic was left open in silence for > 6.5 seconds.
-            if (autoVad && !clip.hasSpeech && now - openedAt >= 6500) {
+            // Automatically stop if the mic stayed in silence for 7 seconds.
+            if (autoVad && !clip.hasSpeech && now - openedAt >= 7000) {
               recorder.stop();
               return;
             }
@@ -205,9 +203,9 @@ export function useRecording(
         capture.current = null;
         const rawType = (recorder.mimeType || mimeType).split(";")[0].trim();
         const audio = new Blob(parts, {type: rawType});
-        if (!audio.size || (autoVad && !clip.hasSpeech && audio.size < 16_000)) {
+        if (!audio.size) {
           setStatus("idle");
-          setError(autoVad ? "No speech detected. Tap the mic and speak clearly, or type below." : "No audio was recorded. Try again.");
+          setError("No audio was recorded. Allow microphone access or type your command.");
           return;
         }
         const request = new AbortController();
