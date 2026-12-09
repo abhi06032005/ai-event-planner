@@ -1,4 +1,50 @@
+import { z } from "zod";
 import type { Issue, Plan, Section } from "../schemas/plan";
+import { money } from "../utils/format";
+
+export const MAX_GUESTS = 100_000;
+export const MAX_BUDGET_MAJOR = 1_000_000_000;
+export const MAX_BUDGET_MINOR = 100_000_000_000;
+
+const isoDateSchema = z.iso.date();
+
+/** Returns true only for valid YYYY-MM-DD calendar dates (e.g. rejects Feb 30). */
+export function isValidCalendarDate(value: string): boolean {
+  return isoDateSchema.safeParse(value).success;
+}
+
+/** Realistic per-guest spend bounds in integer minor units for soft feasibility guardrails. */
+export function perGuestSpendBounds(currency: string): {minMinor: number; maxMinor: number} {
+  if (currency === "INR") return {minMinor: 15_000, maxMinor: 25_000_000};
+  if (currency === "AED") return {minMinor: 1_500, maxMinor: 2_500_000};
+  return {minMinor: 500, maxMinor: 500_000};
+}
+
+/** Evaluates per-guest budget realism without blocking legitimate edge plans once confirmed. */
+export function evaluatePerGuestSpend(budgetMinor: number, guests: number, currency: string) {
+  const safeGuests = Math.max(1, guests);
+  const perGuestMinor = Math.round(budgetMinor / safeGuests);
+  const {minMinor, maxMinor} = perGuestSpendBounds(currency);
+  if (perGuestMinor < minMinor) {
+    return {
+      status: "warning" as const,
+      perGuestMinor,
+      detail: `${money(perGuestMinor, currency)}/guest across ${guests.toLocaleString()} guests is below the typical ${money(minMinor, currency)}/guest minimum.`,
+    };
+  }
+  if (perGuestMinor > maxMinor) {
+    return {
+      status: "warning" as const,
+      perGuestMinor,
+      detail: `${money(perGuestMinor, currency)}/guest across ${guests.toLocaleString()} guests exceeds the typical ${money(maxMinor, currency)}/guest cap.`,
+    };
+  }
+  return {
+    status: "passed" as const,
+    perGuestMinor,
+    detail: `${money(perGuestMinor, currency)}/guest across ${guests.toLocaleString()} guests is within realistic bounds.`,
+  };
+}
 
 type Node = {id: string; dependencies: string[]};
 export function dependencyErrors(nodes: Node[]) {
@@ -28,6 +74,9 @@ export function validatePlan(plan: Pick<Plan, "requirements" | "budget" | "sched
     if (issues.length < 100) issues.push({ section, affectedIds, explanation, correction, severity: "high" });
   };
   const { requirements, budget, schedule, checklist } = plan;
+  if (requirements.start && requirements.end && requirements.start >= requirements.end) {
+    issue("schedule", [], "Event end time must be after start time.", "Set an end time after the start time.");
+  }
   if (!budget.categories.length) issue("budget", [], "Budget categories are missing.", "Add itemized budget categories.");
   if (!schedule.items.length) issue("schedule", [], "The event schedule is empty.", "Include setup, main activities and cleanup.");
   if (schedule.items.length && !schedule.items.some(item => item.phase === "event")) issue("schedule", [], "The schedule contains no main event activities.", "Add at least one activity for the event itself.");

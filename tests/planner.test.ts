@@ -4,6 +4,7 @@ import { PlanningError, providerMessage, type Model } from "../lib/agents/gemini
 import { runPlanner } from "../lib/orchestration/planner";
 import { AuditResult, BudgetOutput, ChecklistOutput, EventPlan, MastermindOutput, ScheduleOutput, validRequirements, type Activity, type Plan, type Replan, type Section } from "../lib/schemas/plan";
 import { validatePlan } from "../lib/validation/plan";
+import { evaluatePerGuestSpend, isValidCalendarDate } from "../lib/validation/plan";
 import { budgetSummary, toMinor } from "../lib/utils/format";
 import { birthday, delegation, fixture, today } from "./fixtures";
 
@@ -91,6 +92,21 @@ describe("Event requirements and validation", () => {
   it("formats human-readable minor-unit budget context for agents", () => {
     expect(budgetSummary(5_000_000, "INR")).toBe("50,000 INR (5000000 minor units)");
     expect(budgetSummary(12_345, "USD")).toBe("123.45 USD (12345 minor units)");
+  });
+
+  it("validates calendar dates, per-guest spend feasibility bounds, and event time ordering", () => {
+    expect(isValidCalendarDate("2029-05-20")).toBe(true);
+    expect(isValidCalendarDate("2029-02-30")).toBe(false);
+    expect(evaluatePerGuestSpend(5_000_000, 100, "INR").status).toBe("passed");
+    expect(evaluatePerGuestSpend(500_000, 500, "INR").status).toBe("warning");
+    expect(evaluatePerGuestSpend(50_000_000, 100, "USD").status).toBe("passed");
+    expect(evaluatePerGuestSpend(100_000_000, 100, "USD").status).toBe("warning");
+
+    const invalidHours = fixture({...birthday, start: "16:00", end: "15:00"});
+    expect(validatePlan(invalidHours)).toContainEqual(expect.objectContaining({
+      section: "schedule",
+      explanation: expect.stringContaining("end time must be after start time"),
+    }));
   });
 });
 

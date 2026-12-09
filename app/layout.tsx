@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { AssistantProvider } from "@/components/assistant/assistant-provider";
 import "./globals.css";
+import "./product.css";
 
 export const metadata: Metadata = {
   title: "EventPilot AI | Event planning workspace",

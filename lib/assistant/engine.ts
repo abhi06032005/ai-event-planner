@@ -1,7 +1,7 @@
 import { FunctionCallingConfigMode, GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import { tryTakeGeminiSlot } from "../agents/quota";
-import { detectLanguageFromInput } from "./language";
+import { detectLanguageFromInput, sayInLanguage } from "./language";
 import {
   AssistantContextSnapshot,
   AssistantLanguage,
@@ -27,7 +27,7 @@ export type AssistantPlanResult =
   | {mode: "tools"; toolCalls: ParsedToolCall[]; language: AssistantLanguage; provider: "gemini" | "groq"}
   | {mode: "reply"; reply: string; language: AssistantLanguage; provider: "gemini" | "groq"};
 
-function buildSystemInstruction(context: AssistantContextSnapshot, lang: AssistantLanguage) {
+export function buildSystemInstruction(context: AssistantContextSnapshot, lang: AssistantLanguage) {
   return [
     "You are EventPilot AI, a voice-first autonomous event planning assistant.",
     "You understand English, Hindi (Devanagari & Hinglish), Marathi, Kannada, and mixed commands.",
@@ -40,12 +40,29 @@ function buildSystemInstruction(context: AssistantContextSnapshot, lang: Assista
     "3. All budget/expense tool amounts are in MAJOR currency units (e.g. 50000 for ₹50,000, 5000 for ₹5,000, 500000 for 5 lakh).",
     "4. Convert relative dates ('tomorrow', 'kal', 'parso', 'next week') to YYYY-MM-DD relative to context.today.",
     "5. If context.hasPendingConfirmation or context.hasActiveProposal is true and the user confirms or cancels ('yes', 'haan', 'confirm', 'accept', 'no', 'cancel'), call confirm_pending_action.",
-    "6. Never pass confirmed=true to delete_task or delete schedule unless the user explicitly confirmed after being asked.",
-    "7. If creating a new event, ALWAYS call create_event with every explicitly provided field, even if only one is known. The tool persists the draft and asks for missing required details. Never acknowledge event information in plain text instead of calling this tool. Date, guest count, type and budget are the only required fields; venue is optional.",
-    "8. Only reply with plain text (no tool calls) for greetings, clarification questions, or when required info is missing. Never claim an edit succeeded without calling the tool.",
-    `9. User detected language tag: ${lang}. When replying in plain text without tool calls, reply concisely in the same language/script (${lang}).`,
+    "6. Never pass confirmed=true to any tool (including delete_task and update_schedule) unless the user explicitly confirmed after being asked via a confirmation prompt.",
+    "7. NEVER guess, invent, or assume unspecified constraints (event type, date, guest count, budget, start/end times, category, task, or target event). Omit any field the user did not explicitly specify.",
+    "8. If creating a new event (even if the user only says 'plan an event' with zero fields), ALWAYS call create_event with only the explicitly provided fields. The tool persists the draft and asks for missing required details. Never reply with plain text intake questions instead of calling create_event. Date, guest count, type and budget are the only required fields; venue is optional.",
+    "9. For non-creation requests missing a required parameter (e.g. missing amount on update_budget/add_expense, or unclear action), do NOT guess values—ask ONE direct, concise sentence requesting only the missing input.",
+    "10. Only reply with plain text (no tool calls) for greetings or a direct 1-sentence clarifying question when no tool applies. Never ramble, never add multi-sentence preambles, and never claim an edit succeeded without calling the tool.",
+    `11. User detected language tag: ${lang}. When replying in plain text without tool calls, reply in at most one concise sentence in the same language/script (${lang}).`,
     `CURRENT WORKSPACE CONTEXT:\n${JSON.stringify(context)}`,
   ].join("\n");
+}
+
+function defaultFallbackReply(language: AssistantLanguage, hadRejectedCalls: boolean) {
+  if (hadRejectedCalls) {
+    return sayInLanguage(language, {
+      en: "That value is outside valid positive limits, so no changes were made.",
+      hinglish: "Yeh value valid limits ke bahar hai, isliye koi change nahi kiya gaya.",
+      hi: "यह मान मान्य सीमाओं से बाहर है, इसलिए कोई बदलाव नहीं किया गया।",
+    });
+  }
+  return sayInLanguage(language, {
+    en: "What would you like to plan, update, or check?",
+    hinglish: "Aap kya plan, update ya check karna chahenge?",
+    hi: "आप क्या प्लान, अपडेट या चेक करना चाहेंगे?",
+  });
 }
 
 async function planWithGemini(
@@ -76,7 +93,8 @@ async function planWithGemini(
   });
 
   const calls: ParsedToolCall[] = [];
-  for (const call of response.functionCalls ?? []) {
+  const rawCalls = response.functionCalls ?? [];
+  for (const call of rawCalls) {
     const validated = validateToolCall(call.name ?? "", call.args);
     if (validated) calls.push(validated);
   }
@@ -86,7 +104,7 @@ async function planWithGemini(
   const reply = (response.text ?? "").trim();
   return {
     mode: "reply",
-    reply: reply || "Tell me what you would like to plan, update, or check.",
+    reply: reply || defaultFallbackReply(language, rawCalls.length > 0),
     language,
     provider: "gemini",
   };
@@ -132,7 +150,8 @@ async function planWithGroq(
 
   const message = payload?.choices?.[0]?.message;
   const calls: ParsedToolCall[] = [];
-  for (const tc of message?.tool_calls ?? []) {
+  const rawCalls = message?.tool_calls ?? [];
+  for (const tc of rawCalls) {
     let parsedArgs: unknown = {};
     if (tc.function?.arguments) {
       try { parsedArgs = JSON.parse(tc.function.arguments); } catch { continue; }
@@ -146,7 +165,7 @@ async function planWithGroq(
   const reply = (message?.content ?? "").trim();
   return {
     mode: "reply",
-    reply: reply || "Tell me what you would like to plan, update, or check.",
+    reply: reply || defaultFallbackReply(language, rawCalls.length > 0),
     language,
     provider: "groq",
   };

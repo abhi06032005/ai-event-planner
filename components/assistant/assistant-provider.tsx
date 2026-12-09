@@ -10,7 +10,9 @@ import {
   buildContextSnapshot,
   executeToolCall,
   replacePlan,
+  type ClarificationField,
   type ExecutorRuntime,
+  type GuardrailCheck,
   type PendingConfirmation,
   type ToolExecutionRecord,
   type UndoEntry,
@@ -56,7 +58,23 @@ export type PartialDraftState = {
   status?: Plan["status"];
 };
 
-type AssistantContextValue = {
+export type GuardrailSummary = {
+  id: string;
+  purpose: string;
+  status: "passed" | "warning" | "blocked";
+  checks: GuardrailCheck[];
+  before?: string;
+  after?: string;
+};
+
+export type ClarificationPrompt = {
+  id: string;
+  choices: string[];
+  field?: ClarificationField;
+  question: string;
+};
+
+export type AssistantContextValue = {
   eventsStore: ReturnType<typeof useEvents>;
   currentEvent?: LocalEvent;
   screen: "new" | "events";
@@ -91,6 +109,11 @@ type AssistantContextValue = {
   muted: boolean;
   setMuted: (value: boolean) => void;
   pendingConfirmation?: PendingConfirmation;
+  guardrailChecks: GuardrailCheck[];
+  guardrailSummary?: GuardrailSummary;
+  dismissGuardrailChecks: () => void;
+  clarification?: ClarificationPrompt;
+  clearClarification: () => void;
   undoStack: UndoEntry[];
   assistantError: string;
   sendAssistantText: (text: string, meta?: RecordingMeta) => Promise<void>;
@@ -136,6 +159,8 @@ function SignedInAssistant({children, eventsStore}: {children: ReactNode; events
   const [muted, setMuted] = useState(false);
   const [assistantError, setAssistantError] = useState("");
   const [pendingConfirmation, setPendingConfirmation] = useState<PendingConfirmation>();
+  const [guardrailSummary, setGuardrailSummary] = useState<GuardrailSummary>();
+  const [clarification, setClarification] = useState<ClarificationPrompt>();
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
   const [lastModified, setLastModifiedState] = useState<{section?: string; category?: string}>({});
 
@@ -397,6 +422,7 @@ function SignedInAssistant({children, eventsStore}: {children: ReactNode; events
 
   const executeAndReply = useCallback(async (calls: ParsedToolCall[], language: AssistantLanguage) => {
     setProcessingPhase("executing");
+    setGuardrailSummary(undefined);
     const entryId = appendEntry({
       role: "assistant",
       text: "Working on that…",
@@ -426,6 +452,9 @@ function SignedInAssistant({children, eventsStore}: {children: ReactNode; events
         before: res.before,
         after: res.after,
         highlightId: res.highlightId,
+        guardrailChecks: res.guardrailChecks,
+        clarificationChoices: res.clarificationChoices,
+        clarificationField: res.clarificationField,
       };
       records.push(record);
       replies.push(res.reply);
@@ -441,6 +470,45 @@ function SignedInAssistant({children, eventsStore}: {children: ReactNode; events
       });
     }
 
+    const mergedChecksMap = new Map<string, GuardrailCheck>();
+    let lastWithChecks: ToolExecutionRecord | undefined;
+    for (const rec of records) {
+      if (rec.guardrailChecks?.length) {
+        lastWithChecks = rec;
+        for (const chk of rec.guardrailChecks) mergedChecksMap.set(chk.id, chk);
+      }
+    }
+    if (mergedChecksMap.size > 0 && lastWithChecks) {
+      const mergedChecks = [...mergedChecksMap.values()];
+      const status = mergedChecks.some(c => c.status === "blocked")
+        ? "blocked"
+        : mergedChecks.some(c => c.status === "warning")
+          ? "warning"
+          : "passed";
+      setGuardrailSummary({
+        id: crypto.randomUUID(),
+        purpose: lastWithChecks.purpose,
+        status,
+        checks: mergedChecks,
+        before: lastWithChecks.before,
+        after: lastWithChecks.after,
+      });
+    }
+
+    const lastClarificationRec = records.findLast(
+      rec => !!rec.clarificationChoices?.length && rec.clarificationField !== "confirm",
+    );
+    if (lastClarificationRec?.clarificationChoices?.length) {
+      setClarification({
+        id: crypto.randomUUID(),
+        choices: lastClarificationRec.clarificationChoices,
+        field: lastClarificationRec.clarificationField,
+        question: replies.at(-1) ?? "",
+      });
+    } else {
+      setClarification(undefined);
+    }
+
     const finalReply = replies.join(" ");
     updateEntry(entryId, {text: finalReply, tools: records});
     setProcessingPhase("idle");
@@ -452,6 +520,7 @@ function SignedInAssistant({children, eventsStore}: {children: ReactNode; events
     if (!text) return;
     stopSpeaking();
     setAssistantError("");
+    setClarification(undefined);
     setAssistantOpen(true);
     const detected = detectLanguageFromInput(text, meta?.language);
     appendEntry({role: "user", text, language: detected});
@@ -476,7 +545,7 @@ function SignedInAssistant({children, eventsStore}: {children: ReactNode; events
       // Persist clear intake details immediately so the interface never depends on a model choosing a tool.
       const captured = !state.currentEvent && state.screen === "new" && state.pathname !== "/example" && !state.pendingConfirmation && !state.proposal
         ? intakeDetails(text, state.draft, localDate()) : undefined;
-      if (captured) {
+      if (captured && (!captured.date || captured.date >= localDate())) {
         const hadDraft = !!state.draft;
         const merged = {...state.draft, ...captured};
         latestRef.current.draft = merged;
@@ -600,6 +669,21 @@ function SignedInAssistant({children, eventsStore}: {children: ReactNode; events
   const undoLast = useCallback(async () => {
     const runtime = buildRuntime();
     const res = await executeToolCall({name: "undo_last_change", args: {steps: 1}}, "en", runtime);
+    if (res.guardrailChecks?.length) {
+      setGuardrailSummary({
+        id: crypto.randomUUID(),
+        purpose: TOOL_PURPOSE_LABELS.undo_last_change,
+        status: res.guardrailChecks.some(c => c.status === "blocked")
+          ? "blocked"
+          : res.guardrailChecks.some(c => c.status === "warning")
+            ? "warning"
+            : "passed",
+        checks: res.guardrailChecks,
+        before: res.before,
+        after: res.after,
+      });
+    }
+    setClarification(undefined);
     appendEntry({
       role: "assistant",
       text: res.reply,
@@ -612,6 +696,9 @@ function SignedInAssistant({children, eventsStore}: {children: ReactNode; events
         steps: res.steps,
         before: res.before,
         after: res.after,
+        guardrailChecks: res.guardrailChecks,
+        clarificationChoices: res.clarificationChoices,
+        clarificationField: res.clarificationField,
       }],
     });
   }, [appendEntry, buildRuntime]);
@@ -674,6 +761,11 @@ function SignedInAssistant({children, eventsStore}: {children: ReactNode; events
       if (next) stopSpeaking();
     },
     pendingConfirmation,
+    guardrailChecks: guardrailSummary?.checks ?? [],
+    guardrailSummary,
+    dismissGuardrailChecks: () => setGuardrailSummary(undefined),
+    clarification,
+    clearClarification: () => setClarification(undefined),
     undoStack,
     assistantError: assistantError || recording.error,
     sendAssistantText,

@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import {
+  AlertTriangle,
   ArrowRight,
   AudioLines,
   CalendarDays,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   CircleHelp,
@@ -16,6 +18,8 @@ import {
   Mic,
   Plus,
   RotateCcw,
+  ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Square,
   User,
@@ -29,10 +33,23 @@ import { Mascot } from "./agents/mascot";
 import { agentGreeting, agentIds, personas, type AgentId } from "./agents/personas";
 import { useAssistant } from "./assistant/assistant-provider";
 import { Dashboard, PlanDiff } from "./dashboard/dashboard";
+import { LandingShowcase } from "./landing-showcase";
 import { EventForm } from "./planner/event-form";
 import { ReplanRequest, validRequirements, type Requirements } from "@/lib/schemas/plan";
 import { replacePlan, type LocalEvent } from "@/lib/storage/events";
 import { currencies, dateLabel, eventTypes, localDate, money, toMinor } from "@/lib/utils/format";
+
+function offsetLocalDate(days: number) {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function nextWeekendDate() {
+  const d = new Date();
+  const diff = (6 - d.getDay() + 7) % 7 || 7;
+  return offsetLocalDate(diff);
+}
 
 const opening = personas.mastermind.introduction;
 const starters = [
@@ -90,6 +107,11 @@ export function Workspace() {
     muted,
     setMuted,
     pendingConfirmation,
+    guardrailChecks,
+    guardrailSummary,
+    dismissGuardrailChecks,
+    clarification,
+    clearClarification,
     undoStack,
     assistantError,
     sendAssistantText,
@@ -102,6 +124,9 @@ export function Workspace() {
   const [speaker, setSpeaker] = useState<AgentId>("mastermind");
   const [crewReply, setCrewReply] = useState<string>(opening);
   const [typed, setTyped] = useState("");
+  const [clarificationInput, setClarificationInput] = useState("");
+  const [expandedSummaryId, setExpandedSummaryId] = useState<string | null>(null);
+  const [collapsedSummaryId, setCollapsedSummaryId] = useState<string | null>(null);
   const [help, setHelp] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
@@ -124,6 +149,8 @@ export function Workspace() {
     setProposal(undefined);
     setDraft(undefined);
     setActivity([]);
+    dismissGuardrailChecks();
+    clearClarification();
   }
 
   function open(event?: LocalEvent) {
@@ -133,6 +160,8 @@ export function Workspace() {
     setProposal(undefined);
     setNotice("");
     setActivity([]);
+    dismissGuardrailChecks();
+    clearClarification();
     setTab("Overview");
     if (event) {
       setCrewReply(`Opened ${event.name}. Speak or type any update to budget, schedule, guests, or tasks.`);
@@ -247,13 +276,33 @@ export function Workspace() {
   const nextField = fields.findIndex(field => !field.value);
   const intakeVisible = !!draft && !current && !busy;
   const compactWorkspace = !!current || !!draft || isBusyState;
+  const visibleConversation = conversation.slice(-6);
+  const pipelineStages = agentIds.map(id => {
+    const latestAct = activity.findLast(item => item.agent === id);
+    const status = latestAct?.status ?? (id === "mastermind" && busy ? "working" : "waiting");
+    const active = busy && (latest?.agent ?? "mastermind") === id;
+    const done = status === "completed";
+    const revising = status === "revising" || status === "rejected";
+    return {
+      id,
+      name: personas[id].name,
+      role: id === "mastermind" ? "Strategy" : id === "workhorse" ? "Plan & split" : "Audit",
+      status,
+      active,
+      done,
+      revising,
+    };
+  });
+
   const livePanelRef = useRef<HTMLElement>(null);
   const intakePanelRef = useRef<HTMLElement>(null);
   const conversationRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const thread = conversationRef.current;
-    if (thread) thread.scrollTop = thread.scrollHeight;
-  }, [conversation, busy]);
+    if (!thread) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    thread.scrollTo({top: thread.scrollHeight, behavior: reduced ? "auto" : "smooth"});
+  }, [conversation, busy, isBusyState, assistantState]);
   useEffect(() => {
     const target = busy ? livePanelRef.current : intakeVisible ? intakePanelRef.current : null;
     if (!target || target.getBoundingClientRect().top < window.innerHeight * .65) return;
@@ -271,6 +320,52 @@ export function Workspace() {
     }),
     {label: "Audit", ready: partialDraft?.status === "approved", active: latest?.agent === "auditor"},
   ];
+  const readyStepCount = liveSteps.filter(step => step.ready).length;
+  const liveProgressPct = busy
+    ? Math.max(10, Math.round((readyStepCount / liveSteps.length) * 100))
+    : Math.round((capturedCount / 4) * 100);
+  const draftReady = !!draft && validRequirements(localDate()).safeParse(draft).success;
+  const activeDraftField =
+    nextField === 0 ? "type" :
+    nextField === 1 ? "date" :
+    nextField === 2 ? "guests" :
+    nextField === 3 ? "budget" : undefined;
+  const handledByDraftPanel = intakeVisible && !!clarification?.field && clarification.field === activeDraftField;
+  const showHeroClarification = !busy && !pendingConfirmation && !!clarification?.choices?.length && !handledByDraftPanel;
+  const autoExpandChecks = guardrailSummary?.status === "blocked" || guardrailSummary?.status === "warning";
+  const checksOpen = !!guardrailSummary && (
+    expandedSummaryId === guardrailSummary.id ||
+    (autoExpandChecks && collapsedSummaryId !== guardrailSummary.id)
+  );
+  function toggleChecksPopover() {
+    if (!guardrailSummary) return;
+    if (checksOpen) {
+      setExpandedSummaryId(null);
+      setCollapsedSummaryId(guardrailSummary.id);
+    } else {
+      setCollapsedSummaryId(null);
+      setExpandedSummaryId(guardrailSummary.id);
+    }
+  }
+  function submitClarification(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const text = clarificationInput.trim();
+    if (!text) return;
+    setClarificationInput("");
+    clearClarification();
+    void sendAssistantText(text);
+  }
+  useEffect(() => {
+    if (!pendingConfirmation) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        void resolvePending("cancel");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [pendingConfirmation, resolvePending]);
 
   const micButtonLabel = isListening
     ? "Stop & send"
@@ -284,10 +379,18 @@ export function Workspace() {
           data-agent={featuredAgent}
           className={`voice-hero no-print ${current ? "update-bar " : screen === "events" ? "compact-voice " : ""}${compactWorkspace ? "workspace-compact " : ""}state-${heroClassPhase}${recording.speechDetected || isListening ? " speech-detected" : ""}`}
         >
+          <div className="gemini-aura-bar" aria-hidden="true"/>
           <div className="voice-copy">
             <div className="update-head-row">
-              <div className="voice-status">
-                <i/> {busy ? "Agents working" : statusText[assistantState]}
+              <div className="voice-status-group">
+                <div className="voice-status">
+                  <i/> {busy ? "Agents working" : statusText[assistantState]}
+                </div>
+                <span key={featuredAgent} className="agent-focus-chip" data-agent={featuredAgent}>
+                  <span className="agent-focus-dot" aria-hidden="true"/>
+                  <strong>{personas[featuredAgent].name}</strong>
+                  <small>{featuredAgent === "mastermind" ? "Strategy" : featuredAgent === "workhorse" ? "Builder" : "Auditor"}</small>
+                </span>
               </div>
               <div className="update-tools">
                 {current && (
@@ -345,8 +448,22 @@ export function Workspace() {
             <p className="voice-reply" aria-live="polite">{displayReply}</p>
 
             {conversation.length > 0 && <div ref={conversationRef} className="conversation-thread" role="log" aria-label="Planning conversation" aria-live="polite">
-              {conversation.slice(-6).map(turn => <div className={`conversation-message conversation-${turn.role}`} key={turn.id}><small>{turn.role === "user" ? "You" : "EventPilot"}</small><p>{turn.text}</p></div>)}
-              {isBusyState && <div className="conversation-thinking"><i/> {busy ? "Planning crew is working" : statusText[assistantState]}</div>}
+              {visibleConversation.map((turn, idx) => (
+                <div
+                  className={`conversation-message conversation-${turn.role}`}
+                  data-latest={idx === visibleConversation.length - 1 ? "true" : undefined}
+                  key={turn.id}
+                >
+                  <small>{turn.role === "user" ? "You" : <><Sparkles size={10}/> EventPilot</>}</small>
+                  <p>{turn.text}</p>
+                </div>
+              ))}
+              {isBusyState && (
+                <div className="conversation-thinking">
+                  <i/> {busy ? "Planning crew is streaming updates" : statusText[assistantState]}
+                  <span className="gemini-dots" aria-hidden="true"><span/><span/><span/></span>
+                </div>
+              )}
             </div>}
 
             {isListening && (
@@ -372,8 +489,47 @@ export function Workspace() {
               <div className="live-plan-strip" aria-label={busy ? "Live planning progress" : "Event requirements progress"}>
                 <div className="live-plan-heading">
                   <span className={`live-indicator ${busy ? "is-running" : ""}`} aria-hidden="true"/>
-                  <strong>{busy ? "Planning live" : needsDetails ? `Waiting for ${fields[nextField].label.toLowerCase()}` : "Ready to generate"}</strong>
-                  <small>{busy ? `${liveSteps.filter(step => step.ready).length} of 5 sections ready` : `${capturedCount} of 4 details captured`}</small>
+                  <strong>{busy ? "3-Agent Pipeline Progress" : needsDetails ? `Waiting for ${fields[nextField].label.toLowerCase()}` : "Ready to generate"}</strong>
+                  <small>{busy ? `${readyStepCount} of 5 sections ready` : `${capturedCount} of 4 details captured`}</small>
+                </div>
+                {busy && (
+                  <div className="pipeline-ribbon" aria-label="3-Agent Pipeline Progress">
+                    {pipelineStages.map((stage, idx) => (
+                      <div key={stage.id} style={{display: "contents"}}>
+                        {idx > 0 && (
+                          <span
+                            className="pipeline-connector"
+                            data-active={stage.active ? "true" : undefined}
+                            data-done={pipelineStages[idx - 1].done ? "true" : undefined}
+                            aria-hidden="true"
+                          />
+                        )}
+                        <div
+                          className="pipeline-node"
+                          data-agent={stage.id}
+                          data-active={stage.active ? "true" : undefined}
+                          data-done={stage.done ? "true" : undefined}
+                          data-revising={stage.revising ? "true" : undefined}
+                        >
+                          <span className="pipeline-node-dot" aria-hidden="true"/>
+                          <span className="pipeline-node-copy">
+                            <strong>{stage.name}</strong>
+                            <small>{stage.status}</small>
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div
+                  className="pipeline-progress-track"
+                  role="progressbar"
+                  aria-label={busy ? "Plan generation progress" : "Event brief progress"}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={liveProgressPct}
+                >
+                  <div className="pipeline-progress-fill" style={{width: `${liveProgressPct}%`}}/>
                 </div>
                 <ol className="live-plan-track">
                   {(busy ? liveSteps : fields.map((field, i) => ({label: field.label, ready: !!field.value, active: i === nextField}))).map(step => (
@@ -382,7 +538,7 @@ export function Workspace() {
                     </li>
                   ))}
                 </ol>
-                {needsDetails && <div className="live-plan-next"><span>Say the missing detail or fill it below to continue.</span><button type="button" onClick={() => {const target = document.getElementById(`draft-${fields[nextField].label.toLowerCase()}`); target?.scrollIntoView({block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"}); target?.focus({preventScroll: true});}}>Fill {fields[nextField].label.toLowerCase()} <ArrowRight size={13}/></button></div>}
+                {needsDetails && <div className="live-plan-next"><span>Tap a quick option or type below to continue.</span><button type="button" onClick={() => {const target = document.getElementById("quick-pick-input") ?? document.getElementById(`draft-${fields[nextField].label.toLowerCase()}`); target?.scrollIntoView({block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"}); target?.focus({preventScroll: true});}}>Fill {fields[nextField].label.toLowerCase()} <ArrowRight size={13}/></button></div>}
               </div>
             )}
 
@@ -397,7 +553,138 @@ export function Workspace() {
               </div>
             )}
 
-            {(pendingConfirmation || proposal) && (
+            {!pendingConfirmation && guardrailSummary && guardrailChecks.length > 0 && (
+              <div className="guardrail-verification-wrap">
+                <div className="guardrail-strip" role="region" aria-label="Guardrail verification checks">
+                  <button
+                    type="button"
+                    className={`guardrail-summary-pill status-${guardrailSummary.status}`}
+                    aria-expanded={checksOpen}
+                    onClick={toggleChecksPopover}
+                  >
+                    {guardrailSummary.status === "blocked" ? (
+                      <ShieldAlert size={14}/>
+                    ) : guardrailSummary.status === "warning" ? (
+                      <AlertTriangle size={14}/>
+                    ) : (
+                      <ShieldCheck size={14}/>
+                    )}
+                    <span>
+                      {guardrailSummary.status === "blocked"
+                        ? `${guardrailChecks.filter(c => c.status === "blocked").length} guardrail blocked`
+                        : guardrailSummary.status === "warning"
+                          ? `${guardrailChecks.filter(c => c.status === "warning").length} guardrail warning`
+                          : `${guardrailChecks.length} guardrail${guardrailChecks.length === 1 ? "" : "s"} passed`}
+                    </span>
+                    <ChevronDown size={13} style={{transform: checksOpen ? "rotate(180deg)" : undefined}}/>
+                  </button>
+                  {guardrailChecks.slice(0, 3).map(check => (
+                    <button
+                      key={check.id}
+                      type="button"
+                      className={`guardrail-summary-pill status-${check.status}`}
+                      onClick={toggleChecksPopover}
+                      title={check.detail}
+                    >
+                      {check.status === "passed" ? <CheckCircle2 size={12}/> : check.status === "warning" ? <AlertTriangle size={12}/> : <ShieldAlert size={12}/>}
+                      <span>{check.label}</span>
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="voice-icon-sm"
+                    aria-label="Dismiss guardrail checks"
+                    onClick={dismissGuardrailChecks}
+                  >
+                    <X size={12}/>
+                  </button>
+                </div>
+
+                {checksOpen && (
+                  <div className="guardrail-popover-card" role="region" aria-label="Guardrail verification details">
+                    <div className="quick-pick-head">
+                      <strong>
+                        {guardrailSummary.status === "blocked" ? <ShieldAlert size={14}/> : guardrailSummary.status === "warning" ? <AlertTriangle size={14}/> : <ShieldCheck size={14}/>}
+                        {guardrailSummary.purpose}
+                      </strong>
+                      <button
+                        type="button"
+                        className="voice-icon-sm"
+                        aria-label="Collapse verification details"
+                        onClick={toggleChecksPopover}
+                      >
+                        <X size={12}/> Hide
+                      </button>
+                    </div>
+                    {(guardrailSummary.before || guardrailSummary.after) && (
+                      <div className="guardrail-impact-grid">
+                        <div className="guardrail-impact-box">
+                          <small>Before</small>
+                          <strong>{guardrailSummary.before ?? "—"}</strong>
+                        </div>
+                        <div className="guardrail-impact-box is-after">
+                          <small>After</small>
+                          <strong>{guardrailSummary.after ?? "—"}</strong>
+                        </div>
+                      </div>
+                    )}
+                    <ul className="guardrail-check-list">
+                      {guardrailChecks.map(check => (
+                        <li key={check.id} className="guardrail-check-item" data-status={check.status}>
+                          {check.status === "passed" ? <CheckCircle2 size={15}/> : check.status === "warning" ? <AlertTriangle size={15}/> : <ShieldAlert size={15}/>}
+                          <div>
+                            <strong>{check.label}</strong>
+                            <p>{check.detail}</p>
+                          </div>
+                          <span className={`guardrail-badge ${check.status}`}>{check.status}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {showHeroClarification && (
+              <div className="quick-pick-card in-hero" aria-label="Quick clarification choices">
+                <div className="quick-pick-head">
+                  <strong>
+                    <Sparkles size={14}/>
+                    {clarification.field ? `Quick pick · ${clarification.field}` : "Choose an option"}
+                  </strong>
+                  <small>1 tap or type below</small>
+                </div>
+                <div className="quick-pick-row">
+                  {clarification.choices.map(choice => (
+                    <button
+                      key={choice}
+                      type="button"
+                      className="quick-pick-pill"
+                      onClick={() => {
+                        clearClarification();
+                        void sendAssistantText(choice);
+                      }}
+                    >
+                      {choice}
+                    </button>
+                  ))}
+                  <form className="quick-pick-inline" onSubmit={submitClarification}>
+                    <input
+                      aria-label="Quick clarification answer"
+                      value={clarificationInput}
+                      maxLength={300}
+                      onChange={e => setClarificationInput(e.target.value)}
+                      placeholder="Or type your answer…"
+                    />
+                    <button type="submit" className="voice-icon-sm" aria-label="Submit quick answer">
+                      <ArrowRight size={13}/>
+                    </button>
+                  </form>
+                </div>
+              </div>
+            )}
+
+            {proposal && !pendingConfirmation && (
               <div className="inline-confirm-bar">
                 <button type="button" className="button primary" onClick={() => void resolvePending("confirm")}>
                   <Check size={14}/> Confirm changes
@@ -430,8 +717,8 @@ export function Workspace() {
                   onChange={e => setTyped(e.target.value)}
                   placeholder={
                     current
-                      ? "Speak or type an update (e.g. Food budget +5000, Guests 150, Add expense DJ 8000…)"
-                      : "Speak or type your event (e.g. Birthday tomorrow for 100 guests, ₹50,000 budget…)"
+                      ? "Type a plan update…"
+                      : "Type your event brief…"
                   }
                 />
                 <button className="voice-icon" aria-label="Send command" type="submit">
@@ -492,7 +779,7 @@ export function Workspace() {
           <Link className="voice-nav nav-hide-sm" href="/example" aria-label="Live example">
             <Sparkles size={16}/> <span>Live example</span>
           </Link>
-          <button className="voice-nav" onClick={() => navigate("events")} disabled={busy}>
+          <button className="voice-nav" aria-current={screen === "events" && !current ? "page" : undefined} onClick={() => navigate("events")} disabled={busy}>
             <FolderOpen size={17}/> <span>Saved events{events.length ? ` (${events.length})` : ""}</span>
           </button>
           <button className="voice-nav voice-nav-bright" aria-label="New plan" onClick={() => navigate("new")} disabled={busy}>
@@ -812,14 +1099,14 @@ export function Workspace() {
                     <h2>{nextField >= 0 ? `Next: ${fields[nextField].label}` : "Your brief is ready"}</h2>
                     <p className="muted">
                       {nextField === 0
-                        ? "Choose your event type below or say it."
+                        ? "Which type of event are you planning?"
                         : nextField === 1
-                          ? "Pick your event date below or say a date (e.g. tomorrow)."
+                          ? "When is your event? Pick a date in 1 tap or enter it below."
                           : nextField === 2
-                            ? "How many guests are coming? Enter below or pick a quick preset."
+                            ? "How many guests are coming?"
                             : nextField === 3
-                              ? "What is your total budget? Enter below or pick a quick preset."
-                              : "All set! Click Generate plan below or add extra details."}
+                              ? "What is your total budget?"
+                              : "All 4 details captured. Generate your plan now or fine-tune below."}
                     </p>
                   </div>
                   <div className="update-tools">
@@ -833,6 +1120,132 @@ export function Workspace() {
                     <button className="text-button" onClick={() => setDraft(undefined)}>Clear</button>
                   </div>
                 </div>
+
+                {(nextField >= 0 || draftReady) && (
+                  <div className="quick-pick-card" aria-label="Quick-pick answer">
+                    <div className="quick-pick-head">
+                      <strong>
+                        <Sparkles size={14}/>
+                        {nextField >= 0 ? `Quick pick · ${fields[nextField].label}` : "Brief complete · Ready to launch"}
+                      </strong>
+                      <small>{nextField >= 0 ? "1 tap or type below" : "All required details verified"}</small>
+                    </div>
+                    <div className="quick-pick-row">
+                      {nextField === 0 && (
+                        <>
+                          {(["Birthday", "Hackathon", "Wedding", "Corporate event", "Conference"] as const).map(typeOpt => (
+                            <button
+                              key={typeOpt}
+                              type="button"
+                              className="quick-pick-pill"
+                              onClick={() => setDraft({...draft, type: typeOpt})}
+                            >
+                              {typeOpt}
+                            </button>
+                          ))}
+                          <div className="quick-pick-inline">
+                            <select
+                              id="quick-pick-input"
+                              aria-label="Quick answer occasion"
+                              value={draft.type ?? ""}
+                              onChange={e => setDraft({...draft, type: (e.target.value || undefined) as Requirements["type"]})}
+                            >
+                              <option value="">Choose type…</option>
+                              {eventTypes.map(t => <option key={t} value={t}>{t}</option>)}
+                            </select>
+                          </div>
+                        </>
+                      )}
+                      {nextField === 1 && (
+                        <>
+                          <button type="button" className="quick-pick-pill" onClick={() => setDraft({...draft, date: offsetLocalDate(1)})}>
+                            Tomorrow
+                          </button>
+                          <button type="button" className="quick-pick-pill" onClick={() => setDraft({...draft, date: nextWeekendDate()})}>
+                            Next weekend
+                          </button>
+                          <button type="button" className="quick-pick-pill" onClick={() => setDraft({...draft, date: offsetLocalDate(7)})}>
+                            Next week
+                          </button>
+                          <div className="quick-pick-inline">
+                            <input
+                              id="quick-pick-input"
+                              type="date"
+                              aria-label="Quick answer date"
+                              min={localDate()}
+                              value={draft.date ?? ""}
+                              onChange={e => setDraft({...draft, date: e.target.value || undefined})}
+                            />
+                          </div>
+                        </>
+                      )}
+                      {nextField === 2 && (
+                        <>
+                          {[10, 25, 50, 100, 200].map(g => (
+                            <button key={g} type="button" className="quick-pick-pill" onClick={() => setDraft({...draft, guests: g})}>
+                              {g} guests
+                            </button>
+                          ))}
+                          <div className="quick-pick-inline">
+                            <input
+                              id="quick-pick-input"
+                              type="number"
+                              aria-label="Quick answer guests"
+                              min={1}
+                              max={100000}
+                              placeholder="Or type guest count…"
+                              value={draft.guests ?? ""}
+                              onChange={e => {
+                                const n = Number(e.target.value);
+                                setDraft({...draft, guests: Number.isFinite(n) && n >= 1 ? Math.round(n) : undefined});
+                              }}
+                            />
+                          </div>
+                        </>
+                      )}
+                      {nextField === 3 && (
+                        <>
+                          {((draft.currency ?? "INR") === "INR" ? [10000, 25000, 50000, 100000] : [500, 1500, 3000, 5000]).map(amt => (
+                            <button
+                              key={amt}
+                              type="button"
+                              className="quick-pick-pill"
+                              onClick={() => setDraft({...draft, budget: amt * 100})}
+                            >
+                              {money(amt * 100, draft.currency ?? "INR")}
+                            </button>
+                          ))}
+                          <div className="quick-pick-inline">
+                            <input
+                              id="quick-pick-input"
+                              inputMode="decimal"
+                              aria-label="Quick answer budget"
+                              placeholder={`Or enter (${draft.currency ?? "INR"})…`}
+                              value={draft.budget ? String(draft.budget / 100) : ""}
+                              onChange={e => {
+                                const minor = toMinor(e.target.value);
+                                setDraft({...draft, budget: Number.isFinite(minor) && minor > 0 ? minor : undefined});
+                              }}
+                            />
+                          </div>
+                        </>
+                      )}
+                      {draftReady && (
+                        <button
+                          className="button primary intake-generate"
+                          disabled={busy}
+                          onClick={() => {
+                            const parsed = validRequirements(localDate()).safeParse(draft);
+                            if (parsed.success) void generateFromForm(parsed.data);
+                          }}
+                        >
+                          <Sparkles size={16}/> Generate plan
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 <div className="draft-fields">
                   <div className={draft.type ? "field-filled" : nextField === 0 ? "field-next" : ""}>
                     <label htmlFor="draft-type"><Sparkles size={14}/> Event</label>
@@ -893,59 +1306,77 @@ export function Workspace() {
                     </div>
                   </div>
                 </div>
-                <div className="draft-inline-actions">
-                  {nextField === 1 && (
-                    <div className="draft-answers" aria-label="Quick dates">
-                      <button type="button" className="button outline" onClick={() => {
-                        const d = new Date(); d.setDate(d.getDate() + 1);
-                        setDraft({...draft, date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`});
-                      }}>Tomorrow</button>
-                      <button type="button" className="button outline" onClick={() => {
-                        const d = new Date(); d.setDate(d.getDate() + 7);
-                        setDraft({...draft, date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`});
-                      }}>Next week</button>
-                    </div>
-                  )}
-                  {nextField === 2 && (
-                    <div className="draft-answers" aria-label="Quick guest counts">
-                      {[10, 25, 50, 100].map(g => (
-                        <button key={g} type="button" className="button outline" onClick={() => setDraft({...draft, guests: g})}>{g} guests</button>
-                      ))}
-                    </div>
-                  )}
-                  {nextField === 3 && (
-                    <div className="draft-answers" aria-label="Quick budgets">
-                      {[10000, 25000, 50000, 100000].map(amt => (
-                        <button key={amt} type="button" className="button outline" onClick={() => setDraft({...draft, budget: amt * 100})}>
-                          {money(amt * 100, draft.currency ?? "INR")}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  {validRequirements(localDate()).safeParse(draft).success && (
-                    <button
-                      className="button primary intake-generate"
-                      disabled={busy}
-                      onClick={() => {
-                        const parsed = validRequirements(localDate()).safeParse(draft);
-                        if (parsed.success) void generateFromForm(parsed.data);
-                      }}
-                    >
-                      <Sparkles size={16}/> Generate plan
-                    </button>
-                  )}
-                </div>
               </section>
             )}
 
-            {!busy && <details className="manual-plan no-print">
+            <details className="manual-plan no-print" hidden={busy} style={busy ? {display: "none"} : undefined}>
               <summary>Use the event form <ChevronDown size={16}/></summary>
               <EventForm onGenerate={generateFromForm} busy={busy}/>
-            </details>}
+            </details>
+            {!draft && !busy && <LandingShowcase mode="home" onTryPrompt={prompt => void sendAssistantText(prompt)}/>}
           </>
         )}
         {current && !busy && !proposal && !pendingConfirmation && <div className="workspace-command-dock">{voicePanel}</div>}
       </main>
+      {pendingConfirmation && (
+        <div className="guardrail-modal-backdrop no-print" role="presentation">
+          <section
+            className="guardrail-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="guardrail-modal-title"
+          >
+            <div className="quick-pick-head">
+              <strong id="guardrail-modal-title">
+                <ShieldAlert size={18}/> Guardrail check confirmation
+              </strong>
+              <button
+                type="button"
+                className="voice-icon-sm"
+                aria-label="Dismiss confirmation popup"
+                onClick={() => void resolvePending("cancel")}
+              >
+                <X size={13}/>
+              </button>
+            </div>
+            <p className="guardrail-modal-message">{pendingConfirmation.message}</p>
+            {(pendingConfirmation.before || pendingConfirmation.after) && (
+              <div className="guardrail-impact-grid">
+                <div className="guardrail-impact-box">
+                  <small>Before</small>
+                  <strong>{pendingConfirmation.before ?? "Current state"}</strong>
+                </div>
+                <div className="guardrail-impact-box is-after">
+                  <small>After</small>
+                  <strong>{pendingConfirmation.after ?? "Proposed change"}</strong>
+                </div>
+              </div>
+            )}
+            {pendingConfirmation.guardrailChecks && pendingConfirmation.guardrailChecks.length > 0 && (
+              <ul className="guardrail-check-list" aria-label="Guardrail check results">
+                {pendingConfirmation.guardrailChecks.map(check => (
+                  <li key={check.id} className="guardrail-check-item" data-status={check.status}>
+                    {check.status === "passed" ? <CheckCircle2 size={15}/> : check.status === "warning" ? <AlertTriangle size={15}/> : <ShieldAlert size={15}/>}
+                    <div>
+                      <strong>{check.label}</strong>
+                      <p>{check.detail}</p>
+                    </div>
+                    <span className={`guardrail-badge ${check.status}`}>{check.status}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="actions">
+              <button type="button" className="button primary" onClick={() => void resolvePending("confirm")}>
+                <Check size={14}/> Confirm changes
+              </button>
+              <button type="button" className="button outline" onClick={() => void resolvePending("cancel")}>
+                <X size={14}/> Cancel
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

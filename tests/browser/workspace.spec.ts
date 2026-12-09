@@ -5,7 +5,7 @@ async function register(page: Page, username = `test_${crypto.randomUUID().slice
   await page.goto("/");
   await page.getByRole("button", {name: "New here? Create account"}).click();
   await page.getByLabel("Username").fill(username);
-  await page.getByLabel("Password").fill("secret123");
+  await page.getByLabel("Password", {exact: true}).fill("secret123");
   await page.getByRole("button", {name: "Create account", exact: true}).click();
   await expect(page.getByRole("button", {name: `Sign out (${username})`})).toBeVisible();
 }
@@ -350,7 +350,7 @@ test("username and password accounts isolate saved events per user", async ({pag
   await page.getByRole("button", {name: `Sign out (${bob})`}).click();
   await expect(page.getByRole("heading", {name: "Welcome back"})).toBeVisible();
   await page.getByLabel("Username").fill(alice);
-  await page.getByLabel("Password").fill("secret123");
+  await page.getByLabel("Password", {exact: true}).fill("secret123");
   await page.getByRole("button", {name: "Sign in", exact: true}).click();
   await expect(page.getByRole("button", {name: `Sign out (${alice})`})).toBeVisible();
   await page.getByRole("navigation", {name: "Workspace"}).getByRole("button", {name: /Saved events/}).click();
@@ -370,4 +370,374 @@ test("anonymous access is rejected by the workspace and protected APIs", async (
   }
   await page.goto("/example");
   await expect(page.getByRole("heading", {name: "Welcome back"})).toBeVisible();
+});
+
+test("anonymous access shows interactive landing showcase with 390px zero overflow", async ({page}) => {
+  const pageErrors: string[] = [];
+  const consoleErrors: string[] = [];
+  page.on("pageerror", err => pageErrors.push(err.message));
+  page.on("console", msg => {
+    const text = msg.text();
+    if (msg.type() === "error" && !text.includes("401 (Unauthorized)")) consoleErrors.push(text);
+  });
+
+  await page.setViewportSize({width: 390, height: 844});
+  await page.emulateMedia({reducedMotion: "reduce"});
+  await page.goto("/");
+  await expect(page.getByRole("heading", {name: "Welcome back"})).toBeVisible();
+  const password = page.getByLabel("Password", {exact: true});
+  await page.getByRole("button", {name: "Show password"}).click();
+  await expect(password).toHaveAttribute("type", "text");
+  await page.getByRole("button", {name: "Hide password"}).click();
+  await expect(password).toHaveAttribute("type", "password");
+
+  const showcase = page.getByRole("region", {name: "EventPilot AI product tour and guide"});
+  await expect(showcase).toBeVisible();
+  await expect(showcase.getByRole("button", {name: "Pause tour"})).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+
+  await showcase.getByRole("button", {name: "Birthday party"}).click();
+  await expect(showcase.getByText("Garden Birthday Celebration")).toBeVisible();
+  await showcase.getByRole("tab", {name: /Step 01/}).focus();
+  await page.keyboard.press("ArrowRight");
+  const buildStep = showcase.getByRole("tab", {name: /Step 02/});
+  await expect(buildStep).toBeFocused();
+  await expect(buildStep).toHaveAttribute("aria-selected", "true");
+  await showcase.locator('.lp-agent-pills [data-lp-agent="workhorse"]').click();
+  await expect(showcase.locator(".lp-agent-spotlight")).toContainText("Workhorse");
+  await showcase.getByRole("button", {name: "Preview verified run"}).click();
+  await expect(showcase.getByLabel("Signal and Spark verified snapshot preview")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+
+  await register(page);
+  const homeShowcase = page.getByRole("region", {name: "EventPilot AI product tour and guide"});
+  await expect(homeShowcase.getByRole("button", {name: "Launch this brief"})).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+
+  expect(pageErrors).toEqual([]);
+  expect(consoleErrors).toEqual([]);
+});
+
+test("Gemini pipeline progress, strict clarification UX, and quick-pick cards work end-to-end", async ({page}) => {
+  let releasePlan!: () => void;
+  const planGate = new Promise<void>(resolve => {
+    releasePlan = resolve;
+  });
+
+  await page.route("**/api/assistant", async route => {
+    const body = route.request().postDataJSON();
+    const msg = String(body.message).toLowerCase();
+    if (msg.includes("delete")) {
+      await route.fulfill({json: {
+        mode: "tools",
+        language: "en",
+        provider: "groq",
+        toolCalls: [{name: "delete_task", args: {taskTitle: "Confirm"}}],
+      }});
+      return;
+    }
+    if (msg.includes("confirm venue")) {
+      await route.fulfill({json: {
+        mode: "tools",
+        language: "en",
+        provider: "groq",
+        toolCalls: [{name: "complete_task", args: {taskTitle: "Confirm venue", completed: true}}],
+      }});
+      return;
+    }
+    await route.fulfill({json: {
+      mode: "tools",
+      language: "en",
+      provider: "groq",
+      toolCalls: [{name: "create_event", args: {type: "Birthday"}}],
+    }});
+  });
+
+  await page.route("**/api/plan", async route => {
+    const {requirements} = route.request().postDataJSON();
+    await planGate;
+    const at = new Date().toISOString();
+    const activity = [
+      {agent: "mastermind", kind: "started", status: "working", message: "Preparing brief.", at},
+      {agent: "workhorse", kind: "completed", status: "completed", section: "budget", message: "Budget split ready.", at},
+      {agent: "auditor", kind: "finalized", status: "completed", message: "The audit and deterministic checks passed.", at},
+    ];
+    await route.fulfill({
+      contentType: "application/x-ndjson",
+      body: [...activity.map(a => ({type: "activity", activity: a})), {type: "result", plan: fixture(requirements)}]
+        .map(ev => JSON.stringify(ev))
+        .join("\n") + "\n",
+    });
+  });
+
+  await page.goto("/");
+  await page.getByRole("textbox", {name: "Voice command"}).fill("Plan a birthday");
+  await page.getByRole("button", {name: "Send command"}).click();
+
+  await expect(page.locator(".voice-reply")).toContainText("what is the date, guest count and budget?");
+  const quickPick = page.getByLabel("Quick-pick answer");
+  await expect(quickPick).toContainText("Quick pick · Date");
+  await expect(page.getByRole("progressbar", {name: "Event brief progress"})).toHaveAttribute("aria-valuenow", "25");
+
+  await page.setViewportSize({width: 390, height: 844});
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.setViewportSize({width: 1280, height: 800});
+
+  await quickPick.getByRole("button", {name: "Tomorrow"}).click();
+  await expect(quickPick).toContainText("Quick pick · Guests");
+  await quickPick.getByRole("button", {name: "100 guests"}).click();
+  await expect(quickPick).toContainText("Quick pick · Budget");
+  await page.locator("#quick-pick-input").fill("60000");
+  await expect(quickPick).toContainText("Brief complete · Ready to launch");
+
+  await quickPick.getByRole("button", {name: "Generate plan"}).click();
+  await expect(page.locator(".pipeline-ribbon")).toBeVisible();
+  await expect(page.locator(".pipeline-node")).toHaveCount(3);
+  await expect(page.getByRole("progressbar", {name: "Plan generation progress"})).toBeVisible();
+
+  releasePlan();
+  await expect(page.getByRole("heading", {name: "Birthday"})).toBeVisible();
+
+  // Seed a second task so delete_task hits ambiguous match and emits backend clarificationChoices
+  const multiTaskPlan = fixture();
+  multiTaskPlan.checklist.items.push({
+    id: "task-venue",
+    title: "Confirm venue",
+    category: "Venue",
+    deadline: birthday.date + "T08:00",
+    priority: "medium",
+    dependencies: [],
+    activityId: "activity-setup",
+    completed: false,
+    locked: false,
+  });
+  await seed(page, [{id: "clarify-event", name: "Clarify Birthday", plan: multiTaskPlan, versions: [], expenses: []}]);
+  await page.reload();
+  await page.getByRole("navigation", {name: "Workspace"}).getByRole("button", {name: /Saved events/}).click();
+  await page.getByRole("button", {name: /Clarify Birthday/}).click();
+
+  await page.getByRole("textbox", {name: "Voice command"}).fill("delete confirm");
+  await page.getByRole("button", {name: "Send command"}).click();
+
+  const heroClarification = page.getByLabel("Quick clarification choices");
+  await expect(heroClarification).toBeVisible();
+  await expect(heroClarification.getByRole("button", {name: "Confirm menu"})).toBeVisible();
+  await heroClarification.getByRole("button", {name: "Confirm venue"}).click();
+  await expect(page.getByRole("checkbox", {name: "Complete Confirm venue"})).toBeChecked();
+});
+
+test("interactive guardrail check popups, confirmation modal, and 390px mobile checks work safely", async ({page}) => {
+  const guardedPlan = fixture();
+  guardedPlan.budget = {
+    categories: [
+      {id: "food", name: "Food", total: 3_000_000, contingency: false, items: [{id: "f1", name: "Catering", cost: 3_000_000}]},
+      {id: "decor", name: "Decoration", total: 2_000_000, contingency: false, items: [{id: "d1", name: "Decor", cost: 2_000_000}]},
+    ],
+  };
+  guardedPlan.checklist.items.push({
+    id: "task-locked",
+    title: "Lock photographer",
+    category: "Media",
+    deadline: birthday.date + "T08:30",
+    priority: "high",
+    dependencies: [],
+    activityId: "activity-setup",
+    completed: false,
+    locked: true,
+  });
+  await seed(page, [{
+    id: "guard-event",
+    name: birthday.name,
+    plan: guardedPlan,
+    versions: [],
+    expenses: [{id: "exp-1", name: "Catering deposit", categoryId: "food", date: birthday.date, amount: 1_500_000}],
+  }]);
+
+  await page.route("**/api/assistant", async route => {
+    const body = route.request().postDataJSON();
+    const msg = String(body.message).toLowerCase();
+    if (msg.includes("overdraw")) {
+      await route.fulfill({json: {
+        mode: "tools", language: "en", provider: "groq",
+        toolCalls: [{name: "redistribute_budget", args: {fromCategory: "decoration", toCategory: "food", amount: 50000}}],
+      }});
+      return;
+    }
+    if (msg.includes("locked")) {
+      await route.fulfill({json: {
+        mode: "tools", language: "en", provider: "groq",
+        toolCalls: [{name: "delete_task", args: {taskTitle: "Lock photographer"}}],
+      }});
+      return;
+    }
+    await route.fulfill({json: {
+      mode: "tools", language: "en", provider: "groq",
+      toolCalls: [{name: "redistribute_budget", args: {fromCategory: "decoration", toCategory: "food", amount: 20000}}],
+    }});
+  });
+
+  await page.goto("/");
+  await page.getByRole("navigation", {name: "Workspace"}).getByRole("button", {name: /Saved events/}).click();
+  await page.getByRole("button", {name: /Garden Birthday/}).click();
+
+  const command = page.getByRole("textbox", {name: "Voice command"});
+
+  // 1. Hard-blocked action auto-expands Guardrail verification details popover
+  await command.fill("overdraw decoration");
+  await page.getByRole("button", {name: "Send command"}).click();
+
+  const guardrailStrip = page.getByRole("region", {name: "Guardrail verification checks"});
+  await expect(guardrailStrip).toContainText("1 guardrail blocked");
+  const detailsPopover = page.getByRole("region", {name: "Guardrail verification details"});
+  await expect(detailsPopover).toBeVisible();
+  await expect(detailsPopover).toContainText("Decoration only has ₹20,000");
+
+  await page.setViewportSize({width: 390, height: 844});
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.setViewportSize({width: 1280, height: 800});
+
+  await detailsPopover.getByRole("button", {name: "Collapse verification details"}).click();
+  await expect(detailsPopover).toHaveCount(0);
+  await guardrailStrip.getByRole("button", {name: "Source category funds"}).click();
+  await expect(detailsPopover).toBeVisible();
+  await guardrailStrip.getByRole("button", {name: "Dismiss guardrail checks"}).click();
+  await expect(guardrailStrip).toHaveCount(0);
+
+  // 2. Locked item protection blocks deletion
+  await command.fill("delete locked photographer");
+  await page.getByRole("button", {name: "Send command"}).click();
+  await expect(page.getByRole("region", {name: "Guardrail verification details"})).toContainText("locked and protected from deletion");
+
+  // 3. Soft-warning action opens Guardrail check confirmation dialog with Before/After impact
+  await command.fill("deplete decoration");
+  await page.getByRole("button", {name: "Send command"}).click();
+
+  const modal = page.getByRole("dialog", {name: "Guardrail check confirmation"});
+  await expect(modal).toBeVisible();
+  await expect(modal).toContainText("Before");
+  await expect(modal).toContainText("Food: ₹30,000 · Decoration: ₹20,000");
+  await expect(modal).toContainText("After");
+  await expect(modal).toContainText("Food: ₹50,000 · Decoration: ₹0");
+  await expect(modal.getByLabel("Guardrail check results")).toContainText("Category depletion");
+
+  await page.setViewportSize({width: 390, height: 844});
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.setViewportSize({width: 1280, height: 800});
+
+  await modal.getByRole("button", {name: "Cancel", exact: true}).click();
+  await expect(modal).toHaveCount(0);
+  await page.getByRole("button", {name: "Budget", exact: true}).click();
+  await expect(page.locator('[data-highlight-id="budget-cat-food"]')).toContainText("₹30,000");
+
+  // Confirming applies change and persists across reload
+  await command.fill("deplete decoration");
+  await page.getByRole("button", {name: "Send command"}).click();
+  await expect(modal).toBeVisible();
+  await modal.getByRole("button", {name: "Confirm changes"}).click();
+  await expect(modal).toHaveCount(0);
+  await expect(page.locator('[data-highlight-id="budget-cat-food"]')).toContainText("₹50,000");
+
+  await page.reload();
+  await page.getByRole("button", {name: "Budget", exact: true}).click();
+  await expect(page.locator('[data-highlight-id="budget-cat-food"]')).toContainText("₹50,000");
+});
+
+test("dashboard charts, overview analytics, agent check popups, and 390px tabs render without overflow", async ({page}) => {
+  const pageErrors: string[] = [];
+  page.on("pageerror", err => pageErrors.push(err.message));
+
+  const richPlan = fixture();
+  richPlan.budget = {
+    categories: [
+      {id: "food", name: "Food", total: 2_500_000, contingency: false, items: [{id: "f1", name: "Catering", cost: 2_500_000}]},
+      {id: "decor", name: "Decoration", total: 1_500_000, contingency: false, items: [{id: "d1", name: "Lighting", cost: 1_500_000}]},
+      {id: "reserve", name: "Contingency", total: 1_000_000, contingency: true, items: [{id: "r1", name: "Buffer", cost: 1_000_000}]},
+    ],
+  };
+  richPlan.schedule.items.push({
+    id: "activity-cleanup",
+    title: "Venue reset",
+    start: birthday.date + "T12:00",
+    end: birthday.date + "T13:00",
+    phase: "cleanup",
+    resource: "Ballroom",
+    exclusive: true,
+    capacity: 100,
+    dependencies: ["activity-dinner"],
+    locked: false,
+    notes: "",
+  });
+  richPlan.checklist.items = [
+    {id: "t1", title: "Confirm menu", category: "Food", deadline: birthday.date + "T09:00", priority: "high", dependencies: [], activityId: "activity-dinner", completed: true, locked: false},
+    {id: "t2", title: "Test stage lights", category: "Decoration", deadline: birthday.date + "T09:30", priority: "medium", dependencies: [], activityId: "activity-setup", completed: false, locked: false},
+    {id: "t3", title: "Pack teardown boxes", category: "Logistics", deadline: birthday.date + "T10:30", priority: "low", dependencies: [], activityId: "activity-cleanup", completed: false, locked: false},
+  ];
+  await seed(page, [{
+    id: "rich-event",
+    name: birthday.name,
+    plan: richPlan,
+    versions: [],
+    expenses: [{id: "e1", name: "Deposit", categoryId: "food", date: birthday.date, amount: 1_000_000}],
+  }]);
+
+  await page.goto("/");
+  await page.getByRole("navigation", {name: "Workspace"}).getByRole("button", {name: /Saved events/}).click();
+  await page.getByRole("button", {name: /Garden Birthday/}).click();
+
+  // Overview analytics strip + Recharts + phase toggle + checklist ring
+  const analytics = page.getByLabel("Overview analytics");
+  await expect(analytics).toBeVisible();
+  await expect(analytics.locator(".recharts-wrapper svg").first()).toBeVisible();
+  await expect(analytics.getByRole("img", {name: "Completion ring 33%"})).toBeVisible();
+  await analytics.getByRole("button", {name: "Cleanup (1)"}).click();
+  await expect(analytics).toContainText("Venue reset");
+
+  // Overview AgentCheckStrip interactive popup & tab jump
+  const overviewChecks = page.getByLabel("Multi-agent verification & checks");
+  await overviewChecks.getByRole("button", {name: /Budget Balance/}).click();
+  const budgetDetails = overviewChecks.getByRole("region", {name: "Budget Balance details"});
+  await expect(budgetDetails).toBeVisible();
+  await expect(budgetDetails).toContainText("Exact ₹50,000 budget allocation verified");
+  await expect(budgetDetails).toContainText("Recorded expenses: ₹10,000");
+  await budgetDetails.getByRole("button", {name: "Jump to Budget"}).click();
+
+  // Budget tab: Donut + Planned vs Actual BarChart + Category utilization bars
+  const budgetCharts = page.locator(".dashboard .recharts-wrapper svg");
+  await expect(budgetCharts).toHaveCount(2);
+  for (let i = 0; i < 2; i++) {
+    const box = await budgetCharts.nth(i).boundingBox();
+    expect(box?.width ?? 0).toBeGreaterThan(100);
+    expect(box?.height ?? 0).toBeGreaterThan(100);
+  }
+  const utilization = page.getByLabel("Category utilization");
+  await expect(utilization).toContainText("Actual ₹10,000 of ₹25,000");
+  await utilization.getByRole("button", {name: /Food/}).click();
+  await expect(page.getByRole("button", {name: "Clear focus: Food"})).toBeVisible();
+
+  // Schedule tab: Room Exclusivity check popup + Escape close + phase filters
+  await page.getByRole("button", {name: "Schedule", exact: true}).click();
+  const scheduleChecks = page.getByLabel("Schedule verification checks");
+  await scheduleChecks.getByRole("button", {name: /Room Exclusivity/}).click();
+  await expect(scheduleChecks.getByRole("region", {name: "Room Exclusivity details"})).toContainText("Zero exclusive room conflicts");
+  await page.keyboard.press("Escape");
+  await expect(scheduleChecks.getByRole("region", {name: "Room Exclusivity details"})).toHaveCount(0);
+  await page.getByRole("group", {name: "Filter schedule by phase"}).getByRole("button", {name: "Cleanup (1)"}).click();
+  await expect(page.locator(".dashboard")).toContainText("Venue reset");
+
+  // Risks & audit tab: PlanEvidence summary cards + Audit & guardrail checks
+  await page.getByRole("button", {name: "Risks & audit"}).click();
+  await expect(page.getByText("Deterministic checks", {exact: true})).toBeVisible();
+  await expect(page.getByText("All rules passed")).toBeVisible();
+  await expect(page.getByLabel("Audit & guardrail checks")).toBeVisible();
+
+  // 390px mobile zero-overflow check across every primary dashboard tab
+  await page.setViewportSize({width: 390, height: 844});
+  for (const tabName of ["Overview", "Budget", "Schedule", "Checklist", "Risks & audit"] as const) {
+    await page.getByRole("navigation", {name: "Plan sections"}).getByRole("button", {name: tabName, exact: true}).click();
+    if (tabName === "Overview") {
+      await page.getByLabel("Multi-agent verification & checks").getByRole("button", {name: /Audit Status/}).click();
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  }
+  expect(pageErrors).toEqual([]);
 });
