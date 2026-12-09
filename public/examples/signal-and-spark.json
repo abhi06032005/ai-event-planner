@@ -1,0 +1,503 @@
+{
+  "id": "signal-and-spark-live",
+  "name": "Signal & Spark Hackathon",
+  "plan": {
+    "requirements": {
+      "type": "Hackathon",
+      "date": "2027-01-26",
+      "budget": 6500000,
+      "guests": 60,
+      "currency": "INR",
+      "name": "Signal & Spark Hackathon",
+      "location": "Pune",
+      "start": "09:30",
+      "end": "16:30",
+      "setting": "indoor",
+      "priorities": "Reliable Wi-Fi, mentoring, judging, vegetarian lunch",
+      "dietary": "Vegetarian lunch; collect allergy information at registration.",
+      "accessibility": "Step-free entrance, accessible toilets and inclusive seating.",
+      "details": "Organizers provide a campus room with capacity for 75, seating, power and projector at no rental cost. One main room, with sequential registration, kickoff, build session, lunch, demos and judging. Confirm equipment and supplier quotes.",
+      "instructions": "Use a INR 65,000 ceiling, including contingency. Estimated costs only."
+    },
+    "overview": "Signal & Spark Hackathon is a one-day indoor coding event for 60 guests taking place in Pune on January 26, 2027. With a budget of 65,000 INR (6500000 minor units), the event prioritizes reliable Wi-Fi, active mentoring, structured judging, and a vegetarian lunch. Venue space is provided free of charge, leaving funds to focus on catering, equipment verification, and participant support.",
+    "assumptions": [
+      "The campus venue provides room capacity, seating, power, and a projector at zero rental cost.",
+      "All 60 participants require reliable Wi-Fi access throughout the build session.",
+      "Catering will be fully vegetarian with allergy tracking handled during registration."
+    ],
+    "risks": [
+      {
+        "id": "risk-01",
+        "title": "Wi-Fi Overload",
+        "explanation": "60 concurrent developers might strain campus Wi-Fi infrastructure, threatening build session productivity.",
+        "mitigation": "Coordinate with campus IT in advance to test bandwidth and establish a dedicated guest network.",
+        "severity": "high"
+      }
+    ],
+    "tasks": [
+      {
+        "id": "task-budget-01",
+        "section": "budget",
+        "description": "Finalize quotes for catering, Wi-Fi enhancement, and judging materials within the 65,000 INR budget.",
+        "dependencies": [],
+        "priority": "high",
+        "constraints": [
+          "Must not exceed 6500000 minor units including contingency."
+        ],
+        "acceptanceCriteria": [
+          "All major expense categories have verified quotes or conservative unallocated reserves.",
+          "Budget allocations align with priorities like vegetarian lunch and Wi-Fi."
+        ]
+      },
+      {
+        "id": "task-schedule-01",
+        "section": "schedule",
+        "description": "Develop the end-to-end timeline from setup at 08:30 through registration, kickoff, building, lunch, demos, judging, and cleanup ending by 17:30.",
+        "dependencies": [
+          "task-budget-01"
+        ],
+        "priority": "high",
+        "constraints": [
+          "Event runs from 09:30 to 16:30 with setup preceding and cleanup following."
+        ],
+        "acceptanceCriteria": [
+          "Timeline clearly allocates slots for registration, kickoff, hacking, lunch, and judging.",
+          "Buffer time included for technical checks."
+        ]
+      },
+      {
+        "id": "task-checklist-01",
+        "section": "checklist",
+        "description": "Create pre-event preparation steps including registration form setup, allergy collection, dietary confirmation, and signage.",
+        "dependencies": [
+          "task-schedule-01"
+        ],
+        "priority": "medium",
+        "constraints": [
+          "Must be completed prior to January 26, 2027."
+        ],
+        "acceptanceCriteria": [
+          "Allergy information collection integrated into the registration workflow.",
+          "Signage and accessibility measures verified against requirements."
+        ]
+      }
+    ],
+    "budget": {
+      "categories": [
+        {
+          "id": "cat-catering",
+          "name": "Catering",
+          "total": 3000000,
+          "contingency": false,
+          "items": [
+            {
+              "id": "item-lunch",
+              "name": "Vegetarian lunch for 60 participants",
+              "cost": 2400000
+            },
+            {
+              "id": "item-bev",
+              "name": "Tea, coffee, and snacks",
+              "cost": 600000
+            }
+          ]
+        },
+        {
+          "id": "cat-tech",
+          "name": "Wi-Fi & Equipment",
+          "total": 1500000,
+          "contingency": false,
+          "items": [
+            {
+              "id": "item-wifi",
+              "name": "High-speed Wi-Fi network enhancement",
+              "cost": 1500000
+            }
+          ]
+        },
+        {
+          "id": "cat-materials",
+          "name": "Judging & Materials",
+          "total": 1000000,
+          "contingency": false,
+          "items": [
+            {
+              "id": "item-print",
+              "name": "Judging rubrics and signage",
+              "cost": 400000
+            },
+            {
+              "id": "item-badges",
+              "name": "Participant badges and lanyards",
+              "cost": 600000
+            }
+          ]
+        },
+        {
+          "id": "cat-reserve",
+          "name": "Uncommitted Reserve",
+          "total": 1000000,
+          "contingency": true,
+          "items": [
+            {
+              "id": "item-contingency",
+              "name": "General event contingency reserve",
+              "cost": 1000000
+            }
+          ]
+        }
+      ]
+    },
+    "schedule": {
+      "items": [
+        {
+          "id": "activity-01",
+          "title": "Venue Setup and AV Check",
+          "start": "2027-01-26T08:30",
+          "end": "2027-01-26T09:15",
+          "phase": "setup",
+          "dependencies": [],
+          "resource": "Campus Main Room",
+          "exclusive": true,
+          "capacity": null,
+          "notes": "Prepare seating, power strips, projector, and technical checks.",
+          "locked": false
+        },
+        {
+          "id": "activity-02",
+          "title": "Registration and Allergy Collection",
+          "start": "2027-01-26T09:15",
+          "end": "2027-01-26T09:30",
+          "phase": "setup",
+          "dependencies": [
+            "activity-01"
+          ],
+          "resource": "Campus Main Room",
+          "exclusive": true,
+          "capacity": 75,
+          "notes": "Distribute badges, lanyards, and record dietary allergies.",
+          "locked": false
+        },
+        {
+          "id": "activity-03",
+          "title": "Event Kickoff and Briefing",
+          "start": "2027-01-26T09:30",
+          "end": "2027-01-26T10:00",
+          "phase": "event",
+          "dependencies": [
+            "activity-02"
+          ],
+          "resource": "Campus Main Room",
+          "exclusive": true,
+          "capacity": 75,
+          "notes": "Welcome address, rule overview, and team formation.",
+          "locked": false
+        },
+        {
+          "id": "activity-04",
+          "title": "Hackathon Build Session - Part 1",
+          "start": "2027-01-26T10:00",
+          "end": "2027-01-26T13:00",
+          "phase": "event",
+          "dependencies": [
+            "activity-03"
+          ],
+          "resource": "Campus Main Room",
+          "exclusive": true,
+          "capacity": 75,
+          "notes": "Coding and development with high-speed Wi-Fi active.",
+          "locked": false
+        },
+        {
+          "id": "activity-05",
+          "title": "Vegetarian Lunch Break",
+          "start": "2027-01-26T13:00",
+          "end": "2027-01-26T14:00",
+          "phase": "event",
+          "dependencies": [
+            "activity-04"
+          ],
+          "resource": "Campus Main Room",
+          "exclusive": true,
+          "capacity": 75,
+          "notes": "Vegetarian lunch and networking.",
+          "locked": false
+        },
+        {
+          "id": "activity-06",
+          "title": "Hackathon Build Session - Part 2",
+          "start": "2027-01-26T14:00",
+          "end": "2027-01-26T15:15",
+          "phase": "event",
+          "dependencies": [
+            "activity-05"
+          ],
+          "resource": "Campus Main Room",
+          "exclusive": true,
+          "capacity": 75,
+          "notes": "Final coding push and submission preparation.",
+          "locked": false
+        },
+        {
+          "id": "activity-07",
+          "title": "Demos and Judging",
+          "start": "2027-01-26T15:15",
+          "end": "2027-01-26T16:30",
+          "phase": "event",
+          "dependencies": [
+            "activity-06"
+          ],
+          "resource": "Campus Main Room",
+          "exclusive": true,
+          "capacity": 75,
+          "notes": "Project presentations and evaluation using rubrics.",
+          "locked": false
+        },
+        {
+          "id": "activity-08",
+          "title": "Venue Cleanup and Pack-up",
+          "start": "2027-01-26T16:30",
+          "end": "2027-01-26T17:30",
+          "phase": "cleanup",
+          "dependencies": [
+            "activity-07"
+          ],
+          "resource": "Campus Main Room",
+          "exclusive": true,
+          "capacity": null,
+          "notes": "Clear venue, pack materials, and restore space.",
+          "locked": false
+        }
+      ]
+    },
+    "checklist": {
+      "items": [
+        {
+          "id": "prep-task-01",
+          "title": "Setup online registration form with allergy collection",
+          "category": "Registration",
+          "deadline": "2027-01-20T12:00",
+          "priority": "high",
+          "dependencies": [],
+          "activityId": "activity-02",
+          "completed": false,
+          "locked": false
+        },
+        {
+          "id": "prep-task-02",
+          "title": "Verify step-free entrance and accessible toilets",
+          "category": "Accessibility",
+          "deadline": "2027-01-22T14:00",
+          "priority": "high",
+          "dependencies": [
+            "prep-task-01"
+          ],
+          "activityId": "activity-01",
+          "completed": false,
+          "locked": false
+        },
+        {
+          "id": "prep-task-03",
+          "title": "Print directional signage, rubrics, and badges",
+          "category": "Materials",
+          "deadline": "2027-01-24T16:00",
+          "priority": "medium",
+          "dependencies": [],
+          "activityId": "activity-01",
+          "completed": false,
+          "locked": false
+        },
+        {
+          "id": "prep-task-04",
+          "title": "Confirm vegetarian lunch and allergy counts with caterer",
+          "category": "Catering",
+          "deadline": "2027-01-24T17:00",
+          "priority": "high",
+          "dependencies": [
+            "prep-task-01"
+          ],
+          "activityId": "activity-05",
+          "completed": false,
+          "locked": false
+        },
+        {
+          "id": "prep-task-05",
+          "title": "Test high-speed Wi-Fi network enhancement",
+          "category": "Tech",
+          "deadline": "2027-01-25T15:00",
+          "priority": "high",
+          "dependencies": [],
+          "activityId": "activity-04",
+          "completed": false,
+          "locked": false
+        }
+      ],
+      "vendors": [
+        {
+          "id": "vendor-catering",
+          "name": "Campus Catering Services",
+          "quantity": "60 participant portions plus beverages",
+          "requirements": "Fully vegetarian menu with clear allergen labeling and dedicated dietary options.",
+          "questions": [
+            "Can you accommodate severe nut and dairy allergies safely?",
+            "What is the exact delivery time for lunch and refreshments?"
+          ]
+        },
+        {
+          "id": "vendor-wifi",
+          "name": "Network Infrastructure Provider",
+          "quantity": "1 high-speed network enhancement package",
+          "requirements": "Reliable bandwidth to support 60 simultaneous high-data development sessions.",
+          "questions": [
+            "What is the guaranteed uptime and bandwidth limit?",
+            "Will technical support be on-site during the build sessions?"
+          ]
+        },
+        {
+          "id": "vendor-print",
+          "name": "Campus Print and Signage Shop",
+          "quantity": "60 badges, lanyards, and directional signs",
+          "requirements": "Clear, high-contrast signage supporting accessibility and wayfinding.",
+          "questions": [
+            "What is the turnaround time for rush badge reprinting?",
+            "Are the materials made from recyclable stock?"
+          ]
+        }
+      ],
+      "dietaryActions": [
+        "Collect participant allergy details via the registration form workflow.",
+        "Share aggregated allergy reports with the catering supplier 48 hours prior.",
+        "Label all vegetarian lunch items clearly with ingredients and allergen warnings."
+      ],
+      "accessibilityActions": [
+        "Verify step-free path from the main entrance to the campus room.",
+        "Confirm functional accessible toilets nearby the event venue.",
+        "Ensure inclusive seating arrangements with adequate spacing for mobility devices."
+      ]
+    },
+    "audit": {
+      "approved": true,
+      "issues": [],
+      "recommendations": [
+        "Ensure final attendee allergy data is transmitted to the caterer 48 hours in advance as planned.",
+        "Verify that the campus IT network provider runs a load test prior to the build session to guarantee Wi-Fi stability for all 60 participants."
+      ]
+    },
+    "validationIssues": [],
+    "revisions": [],
+    "version": 1,
+    "status": "approved",
+    "createdAt": "2026-12-09T06:31:59.747Z"
+  },
+  "expenses": [],
+  "versions": [],
+  "activity": [
+    {
+      "agent": "mastermind",
+      "status": "working",
+      "kind": "started",
+      "message": "Assessing requirements and delegating the planning work.",
+      "at": "2026-12-09T06:31:48.109Z"
+    },
+    {
+      "agent": "mastermind",
+      "status": "working",
+      "kind": "assigned",
+      "message": "Finalize quotes for catering, Wi-Fi enhancement, and judging materials within the 65,000 INR budget.",
+      "section": "budget",
+      "at": "2026-12-09T06:31:50.524Z"
+    },
+    {
+      "agent": "mastermind",
+      "status": "working",
+      "kind": "assigned",
+      "message": "Develop the end-to-end timeline from setup at 08:30 through registration, kickoff, building, lunch, demos, judging, and cleanup ending by 17:30.",
+      "section": "schedule",
+      "at": "2026-12-09T06:31:50.524Z"
+    },
+    {
+      "agent": "mastermind",
+      "status": "working",
+      "kind": "assigned",
+      "message": "Create pre-event preparation steps including registration form setup, allergy collection, dietary confirmation, and signage.",
+      "section": "checklist",
+      "at": "2026-12-09T06:31:50.524Z"
+    },
+    {
+      "agent": "mastermind",
+      "status": "completed",
+      "kind": "completed",
+      "message": "Delegation complete.",
+      "at": "2026-12-09T06:31:50.524Z"
+    },
+    {
+      "agent": "workhorse",
+      "status": "working",
+      "kind": "started",
+      "message": "Building the budget section.",
+      "section": "budget",
+      "at": "2026-12-09T06:31:50.524Z"
+    },
+    {
+      "agent": "workhorse",
+      "status": "working",
+      "kind": "completed",
+      "message": "Budget section delivered.",
+      "section": "budget",
+      "at": "2026-12-09T06:31:52.502Z"
+    },
+    {
+      "agent": "workhorse",
+      "status": "working",
+      "kind": "started",
+      "message": "Building the schedule section.",
+      "section": "schedule",
+      "at": "2026-12-09T06:31:52.502Z"
+    },
+    {
+      "agent": "workhorse",
+      "status": "working",
+      "kind": "completed",
+      "message": "Schedule section delivered.",
+      "section": "schedule",
+      "at": "2026-12-09T06:31:55.879Z"
+    },
+    {
+      "agent": "workhorse",
+      "status": "working",
+      "kind": "started",
+      "message": "Building the checklist and vendors section.",
+      "section": "checklist",
+      "at": "2026-12-09T06:31:55.880Z"
+    },
+    {
+      "agent": "workhorse",
+      "status": "working",
+      "kind": "completed",
+      "message": "Checklist and vendors section delivered.",
+      "section": "checklist",
+      "at": "2026-12-09T06:31:58.869Z"
+    },
+    {
+      "agent": "workhorse",
+      "status": "completed",
+      "kind": "completed",
+      "message": "The draft is ready for audit.",
+      "at": "2026-12-09T06:31:58.869Z"
+    },
+    {
+      "agent": "auditor",
+      "status": "reviewing",
+      "kind": "audit",
+      "message": "Checking feasibility, budget, timing and requirements.",
+      "at": "2026-12-09T06:31:58.869Z"
+    },
+    {
+      "agent": "auditor",
+      "status": "completed",
+      "kind": "finalized",
+      "message": "The audit and deterministic checks passed.",
+      "at": "2026-12-09T06:31:59.749Z"
+    }
+  ]
+}

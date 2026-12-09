@@ -1,0 +1,20 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model SavedEvent {
+  owner     String
+  id        String
+  revision  Int      @default(1)
+  data      Json
+  updatedAt DateTime @updatedAt
+
+  @@id([owner, id])
+  @@index([owner, updatedAt])
+}
+
