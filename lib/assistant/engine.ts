@@ -96,7 +96,7 @@ async function planWithGroq(
   language: AssistantLanguage,
   signal: AbortSignal,
 ): Promise<AssistantPlanResult> {
-  const model = process.env.GROQ_CHAT_MODEL?.trim() || "llama-3.3-70b-versatile";
+  const model = process.env.GROQ_CHAT_MODEL?.trim() || "openai/gpt-oss-120b";
   const messages = [
     {role: "system", content: buildSystemInstruction(input.context, language)},
     ...input.history.slice(-6).map(turn => ({role: turn.role, content: turn.text})),
@@ -163,19 +163,18 @@ export async function planAssistantAction(
     throw new Error("Assistant routing requires GEMINI_API_KEY or GROQ_API_KEY on the server.");
   }
 
-  // Prefer existing Gemini LLM with structured functionDeclarations when a quota slot is available;
-  // fall back cleanly to Groq tool calling when Gemini's minute bucket is busy (e.g. right after 5-call planning)
-  // or if Gemini encounters a transient/rate-limit error.
-  if (geminiKey && (tryTakeGeminiSlot() || !groqKey)) {
+  // Prefer fast Groq tool calling when GROQ_API_KEY is available so voice routing stays sub-second
+  // and preserves Gemini's RPM budget exclusively for the 3-agent planner; fall back cleanly to Gemini.
+  if (groqKey) {
     try {
-      return await planWithGemini(geminiKey, geminiModel, input, language, signal);
+      return await planWithGroq(groqKey, input, language, signal);
     } catch (error) {
-      if (!groqKey || signal.aborted) throw error;
+      if (!geminiKey || signal.aborted) throw error;
     }
   }
 
-  if (groqKey) {
-    return await planWithGroq(groqKey, input, language, signal);
+  if (geminiKey && tryTakeGeminiSlot()) {
+    return await planWithGemini(geminiKey, geminiModel, input, language, signal);
   }
   throw new Error("Assistant quota is currently full. Wait a moment and try again.");
 }

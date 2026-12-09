@@ -92,7 +92,7 @@ Uses **Groq Whisper (`whisper-large-v3-turbo`)** at `https://api.groq.com/openai
 
 ## 6. Autonomous Tool-Calling Assistant (`lib/assistant/engine.ts` & `lib/assistant/tools.ts`)
 
-Connects voice transcripts and typed natural-language commands to **Gemini (`@google/genai` `functionDeclarations`)** as primary (with **Groq `llama-3.3-70b-versatile`** tool-calling fallback when Gemini's rolling minute quota is saturated or rate-limited).
+Connects voice transcripts and typed natural-language commands to **Groq (`openai/gpt-oss-120b` tool calling)** and **Gemini (`@google/genai` `functionDeclarations` fallback)** so conversational routing stays fast without consuming the 3-agent Gemini RPM quota.
 
 **System Rules Highlights:**
 - Understands English, Hindi (Devanagari & Romanized Hinglish), Marathi, Kannada, and mixed commands.
