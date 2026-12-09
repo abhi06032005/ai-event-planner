@@ -22,7 +22,7 @@ type SpeechWindow = Window & {
   webkitSpeechRecognition?: new () => Recognition;
 };
 
-export function useSpeech(onText: (text: string) => void) {
+export function useSpeech(onText: (text: string) => void, onFallback?: () => void) {
   const [phase, setPhase] = useState<"idle" | "listening" | "speaking">("idle");
   const [enabled, setEnabled] = useState(false);
   const [error, setError] = useState("");
@@ -33,8 +33,10 @@ export function useSpeech(onText: (text: string) => void) {
   const recognition = useRef<Recognition | null>(null);
   const spoken = useRef<SpeechSynthesisUtterance | null>(null);
   const handler = useRef(onText);
+  const fallbackHandler = useRef(onFallback);
 
   useEffect(() => {handler.current = onText;}, [onText]);
+  useEffect(() => {fallbackHandler.current = onFallback;}, [onFallback]);
   useEffect(() => () => {
     session.current = false;
     userSpeaking.current = false;
@@ -61,6 +63,10 @@ export function useSpeech(onText: (text: string) => void) {
     const SpeechRecognition = browser.SpeechRecognition ?? browser.webkitSpeechRecognition;
     if (!SpeechRecognition) {
       stop();
+      if (fallbackHandler.current) {
+        fallbackHandler.current();
+        return;
+      }
       setError("Voice recognition is unavailable here. Open EventPilot in Chrome or type your command.");
       return;
     }
@@ -92,6 +98,10 @@ export function useSpeech(onText: (text: string) => void) {
     listener.onerror = event => {
       if (recognition.current !== listener) return;
       stop();
+      if ((event.error === "network" || event.error === "service-not-allowed" || event.error === "language-not-supported") && fallbackHandler.current) {
+        fallbackHandler.current();
+        return;
+      }
       setError(event.error === "not-allowed" || event.error === "service-not-allowed"
         ? "Allow microphone access in your browser to speak, or type a command."
         : event.error === "no-speech" ? "I didn’t hear you. Tap the mic to try again."

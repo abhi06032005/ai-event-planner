@@ -52,6 +52,7 @@ export function Workspace() {
     runMultiAgentPlan,
     cancelActiveWork,
     sendAssistantText,
+    toggleFloatingVoice,
   } = useAssistant();
   const {events, select, save, remove, ready} = store;
   const [reply, setReply] = useState<string>(opening);
@@ -65,7 +66,10 @@ export function Workspace() {
   const [confirm, setConfirm] = useState<{message: string; action: () => void}>();
   const commandInput = useRef<HTMLInputElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
-  const voice = useSpeech(onCommand);
+  const voice = useSpeech(onCommand, () => {
+    setReply("Browser live speech is unavailable here — switched to Groq Whisper voice mode.");
+    toggleFloatingVoice();
+  });
   const recording = useRecording(text => {
     setTyped(text);
     setRecordingDraft(true);

@@ -323,3 +323,30 @@ test("V2 floating voice assistant executes Hinglish budget redistribution, undo,
   await expect(page.locator('[data-highlight-id="budget-cat-food"]')).toContainText("₹35,000");
 });
 
+test("hero Start speaking automatically falls back to Groq Whisper mode when browser SpeechRecognition emits network error", async ({page}) => {
+  await page.addInitScript(() => {
+    class NetworkFailRecognition {
+      onerror?: (event: {error: string}) => void;
+      start() { setTimeout(() => this.onerror?.({error: "network"}), 20); }
+      abort() {}
+    }
+    class Recorder {
+      static isTypeSupported() { return true; }
+      mimeType = "audio/webm";
+      state = "inactive";
+      start() { this.state = "recording"; }
+      stop() { this.state = "inactive"; }
+    }
+    Object.defineProperty(window, "SpeechRecognition", {value: NetworkFailRecognition});
+    Object.defineProperty(window, "MediaRecorder", {value: Recorder});
+    Object.defineProperty(navigator.mediaDevices, "getUserMedia", {value: async () => ({getTracks: () => [{stop() {}}]})});
+  });
+
+  await page.goto("/");
+  await expect(page.getByText("Database connected")).toBeVisible();
+  await page.getByRole("button", {name: "Start speaking"}).click();
+  await expect(page.getByRole("region", {name: "Voice assistant conversation"})).toBeVisible();
+  await expect(page.locator(".voice-reply")).toContainText("Groq Whisper voice mode");
+  await expect(page.getByText("Live speech could not connect")).toHaveCount(0);
+});
+
