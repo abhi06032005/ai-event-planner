@@ -7,6 +7,7 @@ import { runPlanner } from "../lib/orchestration/planner";
 import type { PartialSectionUpdate, Plan, Replan, Requirements } from "../lib/schemas/plan";
 import type { LocalEvent } from "../lib/storage/events";
 import { transcribeWithGroq, VoiceServiceError } from "../lib/voice/groq";
+import { spokenBudgetAnswer, starterDetails } from "../lib/voice/interpret";
 import { birthday, delegation, fixture, today } from "./fixtures";
 
 function multiCategoryEvent(): LocalEvent {
@@ -379,6 +380,30 @@ describe("Strict Guardrails, Bounds Checks & Direct Clarifications", () => {
       expect.objectContaining({id: "budget-balance", status: "warning"}),
       expect.objectContaining({id: "schedule-overlap", status: "passed"}),
     ]));
+  });
+
+  it("keeps a large budget increase pending until the user gives a specific ceiling", async () => {
+    const event = multiCategoryEvent();
+    event.plan.requirements.budget = 2_000_000;
+    const {runtime, getState} = createHarness(event);
+    const replan = vi.spyOn(runtime, "runReplan");
+    const proposed = validateToolCall("replan_event", {budget: 50000, request: "Raise the budget", confirmed: true});
+    expect(proposed).not.toBeNull();
+    if (!proposed) throw new Error("Expected a valid budget request");
+    const review = await executeToolCall(proposed, "en", runtime);
+    expect(review.reply).toContain("Your budget is ₹20,000");
+    expect(getState().pendingConfirmation?.budgetReview?.proposedBudget).toBe(5_000_000);
+    await executeToolCall({name: "confirm_pending_action", args: {decision: "confirm"}}, "en", runtime);
+    await executeToolCall({name: "confirm_pending_action", args: {decision: "confirm", budget: 60_000}}, "en", runtime);
+    expect(replan).not.toHaveBeenCalled();
+    const budget = spokenBudgetAnswer("make it twenty two thousand") / 100;
+    await executeToolCall({name: "confirm_pending_action", args: {decision: "confirm", budget}}, "en", runtime);
+    expect(replan).toHaveBeenCalledOnce();
+    expect(replan.mock.calls[0][0].changes.budget).toBe(2_200_000);
+    expect(getState().activeEvent?.plan.requirements.budget).toBe(2_000_000);
+    expect(getState().pendingConfirmation).toBeUndefined();
+    expect(starterDetails("Plan a birthday for 40 guests with a 20k budget").budget).toBe(2_000_000);
+    expect(spokenBudgetAnswer("२२ हजार रुपये")).toBe(2_200_000);
   });
 
   it("tightens engine system instructions to forbid guessing constraints and enforce 1-sentence clarifications", () => {

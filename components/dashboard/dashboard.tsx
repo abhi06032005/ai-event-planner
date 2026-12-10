@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import {
   ArrowRight,
   CalendarDays,
+  ChevronDown,
   CircleCheck,
   ClipboardList,
   Clock,
@@ -20,7 +21,7 @@ import {
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { AgentCheckStrip, AgentPanel } from "../agents/activity";
 import { useAssistant } from "../assistant/assistant-provider";
-import { BudgetManager, TimelineManager } from "./management";
+import { BudgetManager, TimelineManager, setTaskCompletion } from "./management";
 import { PlanEvidence } from "./plan-evidence";
 import { ReplanRequest, type Activity, type Plan, type Replan } from "@/lib/schemas/plan";
 import { exportEvent, replacePlan, type LocalEvent } from "@/lib/storage/events";
@@ -604,11 +605,14 @@ export function Dashboard({
   const [proposal, setProposal] = useState<Plan>();
   const [renaming, setRenaming] = useState(false);
   const [feedback, setFeedback] = useState("");
+  const [showAnalytics, setShowAnalytics] = useState(false);
   const { plan } = event;
   const { requirements } = plan;
   const days = Math.round((Date.parse(requirements.date) - Date.parse(localDate())) / 86_400_000);
   const completed = plan.checklist.items.filter(item => item.completed).length;
   const progress = plan.checklist.items.length ? Math.round((completed * 100) / plan.checklist.items.length) : 0;
+  const spent = event.expenses.reduce((sum, expense) => sum + expense.amount, 0);
+  const remaining = requirements.budget - spent;
   const locked = [...plan.schedule.items, ...plan.checklist.items].filter(
     item => item.locked || ("completed" in item && item.completed),
   );
@@ -804,7 +808,10 @@ export function Dashboard({
                 <Wallet size={19} />
                 <span>Total budget</span>
                 <strong>{money(requirements.budget, requirements.currency)}</strong>
-                <small>{money(Math.round(requirements.budget / requirements.guests), requirements.currency)} per guest</small>
+                <small>{money(spent, requirements.currency)} spent</small>
+                <small className={remaining < 0 ? "tracking-over-budget" : undefined}>
+                  {money(Math.abs(remaining), requirements.currency)} {remaining < 0 ? "over budget" : "left"}
+                </small>
               </div>
               <div className="card stat" data-highlight-id="stat-guests">
                 <Users size={19} />
@@ -827,12 +834,29 @@ export function Dashboard({
               activity={activity}
               onNavigateTab={setTab}
               onHighlight={triggerHighlight}
-              title="Multi-agent verification & checks"
+              title="Plan checks"
             />
 
-            <OverviewAnalyticsStrip event={event} setTab={setTab} />
-
             <div className="dashboard-grid">
+              <section className="card panel" aria-label="Quick checklist">
+                <div className="panel-heading">
+                  <h2>Checklist</h2>
+                  <button type="button" className="text-button" onClick={() => setTab("Checklist")}>All tasks</button>
+                </div>
+                {plan.checklist.items.length ? (
+                  <ul className="quick-task-list">
+                    {plan.checklist.items.slice(0, 5).map(task => (
+                      <li key={task.id}>
+                        <label className="check">
+                          <input type="checkbox" aria-label={`Complete ${task.title}`} checked={task.completed}
+                            onChange={change => editPlan(setTaskCompletion(plan, task.id, change.target.checked))} />
+                          <span>{task.title}</span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p className="muted">No tasks yet.</p>}
+              </section>
               <section className="card panel">
                 <h2>Event overview</h2>
                 <p>{plan.overview}</p>
@@ -847,11 +871,11 @@ export function Dashboard({
                   </>
                 )}
               </section>
-              <section className="card panel" data-highlight-id="audit-findings">
-                <h2>Risks requiring attention</h2>
-                <Findings plan={plan} />
-              </section>
             </div>
+            <details className="plan-checks" open={showAnalytics} onToggle={event => setShowAnalytics(event.currentTarget.open)}>
+              <summary>Plan analytics <ChevronDown size={15} aria-hidden="true"/></summary>
+              {showAnalytics && <OverviewAnalyticsStrip event={event} setTab={setTab} />}
+            </details>
           </>
         )}
 
@@ -990,6 +1014,7 @@ export function Dashboard({
                         update(replacePlan(event, proposal));
                         setProposal(undefined);
                         setTab("Overview");
+                        setFeedback("Your updated plan is saved.");
                       }}
                     >
                       <CircleCheck size={17} /> Accept Changes

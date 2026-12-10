@@ -12,6 +12,7 @@ const names: Record<Section, string> = {budget: "Budget", schedule: "Schedule", 
 function requirementsForReplan(original: Requirements, interpreted: Requirements, replan: Replan) {
   const result = validRequirements(replan.today).safeParse({
     ...interpreted, ...replan.changes, type: original.type, currency: original.currency, name: original.name,
+    budget: replan.changes.budget ?? original.budget,
   });
   if (!result.success) throw new PlanningError(result.error.issues[0].message);
   return result.data;

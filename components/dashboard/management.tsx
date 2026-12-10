@@ -24,6 +24,13 @@ const get = (data: FormData, key: string) => String(data.get(key) ?? "").trim();
 const uid = () => crypto.randomUUID();
 type Update = (event: LocalEvent) => void;
 
+export function setTaskCompletion(plan: Plan, id: string, completed: boolean): Plan {
+  return {
+    ...plan,
+    checklist: {...plan.checklist, items: plan.checklist.items.map(item => item.id === id ? {...item, completed} : item)},
+  };
+}
+
 function truncateLabel(value: string, max = 10) {
   return value.length > max ? `${value.slice(0, max - 1)}…` : value;
 }
@@ -905,7 +912,7 @@ export function TimelineManager({
         )}
 
         {visible.length === 0 && <p className="muted">No {isSchedule ? "activities" : "tasks"} to display.</p>}
-        <ol className="rows timeline">
+        <ol className={isSchedule ? "rows timeline" : "rows task-lines"}>
           {visible.map(item => (
             <li key={item.id} data-highlight-id={isSchedule ? `schedule-item-${item.id}` : `task-item-${item.id}`}>
               {"start" in item ? (
@@ -920,29 +927,19 @@ export function TimelineManager({
                   type="checkbox"
                   aria-label={`Complete ${item.title}`}
                   checked={item.completed}
-                  onChange={e =>
-                    update({
-                      ...plan,
-                      checklist: {
-                        ...plan.checklist,
-                        items: plan.checklist.items.map(row =>
-                          row.id === item.id ? { ...row, completed: e.target.checked } : row,
-                        ),
-                      },
-                    })
-                  }
+                  onChange={e => update(setTaskCompletion(plan, item.id, e.target.checked))}
                 />
               )}
-              <div>
+              <div className={"completed" in item ? "task-line-copy" : undefined}>
                 <strong>
                   {item.title} {item.locked && <LockKeyhole className="inline-icon" size={13} />}
                 </strong>
                 <small>
                   {"start" in item
                     ? `${item.phase} · ${item.resource}`
-                    : `${item.category} · ${item.priority} priority · due ${item.deadline.replace("T", " ")}`}
+                    : `Due ${item.deadline.slice(5, 10)}`}
                 </small>
-                {item.dependencies.length > 0 && (
+                {"start" in item && item.dependencies.length > 0 && (
                   <small>
                     After {item.dependencies.map(id => rows.find(row => row.id === id)?.title ?? id).join(", ")}
                   </small>

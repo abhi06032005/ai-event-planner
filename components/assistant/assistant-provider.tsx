@@ -23,7 +23,7 @@ import { requestPlan } from "@/lib/orchestration/stream";
 import type { Activity, PartialSectionUpdate, Plan, Replan, Requirements } from "@/lib/schemas/plan";
 import type { LocalEvent } from "@/lib/storage/events";
 import { localDate } from "@/lib/utils/format";
-import { intakeDetails } from "@/lib/voice/interpret";
+import { intakeDetails, spokenBudgetAnswer } from "@/lib/voice/interpret";
 
 export type AssistantUiState =
   | "idle"
@@ -103,6 +103,7 @@ export type AssistantContextValue = {
   assistantOpen: boolean;
   setAssistantOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
   conversation: ConversationEntry[];
+  resetChat: () => void;
   recording: ReturnType<typeof useRecording>;
   autoNavigate: boolean;
   setAutoNavigate: (value: boolean) => void;
@@ -468,6 +469,7 @@ function SignedInAssistant({children, eventsStore}: {children: ReactNode; events
           steps: ["Queued"],
         }))],
       });
+      if (res.awaitingConfirmation) break;
     }
 
     const mergedChecksMap = new Map<string, GuardrailCheck>();
@@ -542,6 +544,26 @@ function SignedInAssistant({children, eventsStore}: {children: ReactNode; events
     setProcessingPhase("processing");
 
     try {
+      const answer = text.toLowerCase().replace(/[.!?।]+$/, "").trim();
+      const cancel = /^(?:no|cancel|keep (?:the )?(?:current )?budget|keep it|nahi|nahin|नहीं|रद्द करो)$/.test(answer);
+      if (state.pendingConfirmation?.budgetReview) {
+        const amount = spokenBudgetAnswer(text);
+        const budget = Number.isFinite(amount) ? amount / 100 : undefined;
+        await executeAndReply([{name: "confirm_pending_action", args: {decision: cancel ? "cancel" : "confirm", budget}}], detected);
+        return;
+      }
+      const accept = /^(?:yes|confirm|confirm changes|accept|accept changes|apply|apply changes|haan|हाँ)$/.test(answer);
+      if ((state.pendingConfirmation || state.proposal) && (cancel || accept)) {
+        await executeAndReply([{name: "confirm_pending_action", args: {decision: cancel ? "cancel" : "confirm"}}], detected);
+        return;
+      }
+      if (!state.currentEvent && state.screen === "new" && state.draft?.type && state.draft.date && state.draft.guests && !state.draft.budget) {
+        const budget = spokenBudgetAnswer(text);
+        if (budget > 0) {
+          await executeAndReply([{name: "create_event", args: {budget: budget / 100}}], detected);
+          return;
+        }
+      }
       // Persist clear intake details immediately so the interface never depends on a model choosing a tool.
       const captured = !state.currentEvent && state.screen === "new" && state.pathname !== "/example" && !state.pendingConfirmation && !state.proposal
         ? intakeDetails(text, state.draft, localDate()) : undefined;
@@ -602,9 +624,13 @@ function SignedInAssistant({children, eventsStore}: {children: ReactNode; events
       if (request.signal.aborted) return;
       const lang = AssistantLanguage.safeParse(data.language).success ? data.language as AssistantLanguage : detected;
       if (data.mode === "tools" && Array.isArray(data.toolCalls)) {
+        const briefBudget = captured?.budget ?? state.draft?.budget;
         const calls = data.toolCalls
           .map((item: {name?: string; args?: unknown}) => validateToolCall(item?.name ?? "", item?.args))
-          .filter((item: ParsedToolCall | null): item is ParsedToolCall => !!item);
+          .filter((item: ParsedToolCall | null): item is ParsedToolCall => !!item)
+          .map((call: ParsedToolCall) => call.name === "create_event" && briefBudget
+            ? {...call, args: {...call.args, budget: briefBudget / 100}}
+            : call);
         if (calls.length) {
           await executeAndReply(calls, lang);
           return;
@@ -650,6 +676,16 @@ function SignedInAssistant({children, eventsStore}: {children: ReactNode; events
     setProcessingPhase("idle");
     setAssistantError("");
   }, [recording, stopSpeaking]);
+
+  function resetChat() {
+    cancelActiveWork();
+    latestRef.current.conversation = [];
+    latestRef.current.pendingConfirmation = undefined;
+    setConversation([]);
+    setGuardrailSummary(undefined);
+    setClarification(undefined);
+    setPendingConfirmation(undefined);
+  }
 
   const toggleFloatingVoice = useCallback(() => {
     stopSpeaking();
@@ -752,6 +788,7 @@ function SignedInAssistant({children, eventsStore}: {children: ReactNode; events
     assistantOpen,
     setAssistantOpen,
     conversation,
+    resetChat,
     recording,
     autoNavigate,
     setAutoNavigate,

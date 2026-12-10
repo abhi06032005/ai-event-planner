@@ -1,9 +1,6 @@
 "use client";
-import { useRef, useState, type FormEvent } from "react";
-import { ArrowDown, ArrowRight, AudioLines, Eye, EyeOff, LockKeyhole, UserRound } from "lucide-react";
-import { Mascot } from "./agents/mascot";
-import { agentIds } from "./agents/personas";
-import { LandingShowcase } from "./landing-showcase";
+import { useState, type FormEvent } from "react";
+import { ArrowRight, AudioLines, CalendarDays, Eye, EyeOff, ListChecks, LockKeyhole, UserRound, Wallet } from "lucide-react";
 import type { useEvents } from "./use-events";
 
 export function LoginGate({store}: {store: ReturnType<typeof useEvents>}) {
@@ -12,7 +9,6 @@ export function LoginGate({store}: {store: ReturnType<typeof useEvents>}) {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
-  const usernameRef = useRef<HTMLInputElement>(null);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
@@ -20,26 +16,18 @@ export function LoginGate({store}: {store: ReturnType<typeof useEvents>}) {
     if (result) setError(result);
     else setPassword("");
   }
-  function focusAuth() {
-    const input = usernameRef.current;
-    if (!input) return;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    input.scrollIntoView({behavior: reduced ? "auto" : "smooth", block: "center"});
-    input.focus({preventScroll: true});
-  }
   return <main className="login-shell">
     <header className="login-top">
       <div className="login-brand"><span><AudioLines size={20} aria-hidden="true"/></span> EventPilot <em>AI</em></div>
-      <a className="login-example" href="#verified-example">Verified example <ArrowDown size={15} aria-hidden="true"/></a>
     </header>
     <div className="login-layout">
       <section className="login-intro" aria-labelledby="login-title">
-        <div className="login-crew" aria-hidden="true">
-          {agentIds.map(agent => <span key={agent} data-agent={agent}><Mascot agent={agent}/></span>)}
+        <h1 id="login-title">Plan by voice.<br/><em>Track the details.</em></h1>
+        <div className="account-feature-cards" aria-label="Planning features">
+          <div><Wallet size={19}/><strong>Budget</strong><span>Set a limit and log spending.</span></div>
+          <div><CalendarDays size={19}/><strong>Schedule</strong><span>Keep the day in order.</span></div>
+          <div><ListChecks size={19}/><strong>Checklist</strong><span>Check off tasks as you go.</span></div>
         </div>
-        <h1 id="login-title">Good events start<br className="login-title-break"/> with <em>a brief.</em></h1>
-        <p>Speak or type your event idea. Three AI agents turn it into a checked budget, schedule, and checklist.</p>
-        <a className="login-tour-link" href="#product-tour">See how it works <ArrowDown size={15} aria-hidden="true"/></a>
       </section>
       <section className="login-box" aria-label="Account access">
         <div className="login-lock" aria-hidden="true"><LockKeyhole size={19}/></div>
@@ -52,7 +40,7 @@ export function LoginGate({store}: {store: ReturnType<typeof useEvents>}) {
             <label className="login-label" htmlFor="account-username">Username</label>
             <div className="login-field">
               <UserRound size={16} aria-hidden="true"/>
-              <input id="account-username" ref={usernameRef} name="username" autoComplete="username" value={username} onChange={e => setUsername(e.target.value)} required minLength={3} maxLength={32} pattern={"[A-Za-z0-9_\\-]+"} placeholder="Your username"/>
+              <input id="account-username" name="username" autoComplete="username" value={username} onChange={e => setUsername(e.target.value)} required minLength={3} maxLength={32} pattern={"[A-Za-z0-9_\\-]+"} placeholder="Your username"/>
             </div>
             <label className="login-label" htmlFor="account-password">Password</label>
             <div className="login-field">
@@ -70,6 +58,5 @@ export function LoginGate({store}: {store: ReturnType<typeof useEvents>}) {
         </>}
       </section>
     </div>
-    <LandingShowcase mode="gate" onFocusAuth={focusAuth}/>
   </main>;
 }

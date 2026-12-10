@@ -446,16 +446,16 @@ export function AgentCheckStrip({
   }, [openId]);
 
   if (!checks.length) return null;
+  const issueCount = checks.filter(check => check.status === "warning" || check.status === "failed").length;
 
   return (
-    <div className="my-3 rounded-xl border border-[#3a334e] bg-[#161321]/90 p-3" role="region" aria-label={title}>
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wide text-[#d4c4ef]">
-          <ShieldCheck size={14} className="text-[#c7fa58]" />
-          {title}
-        </span>
-        <span className="text-[11px] text-[#a79cc0]">Click any check pill to inspect findings</span>
-      </div>
+    <details className="plan-checks" aria-label={title}>
+      <summary>
+        <ShieldCheck size={15} aria-hidden="true" />
+        <span>{title}</span>
+        {issueCount > 0 && <small>{issueCount} to review</small>}
+        <ChevronDown size={15} aria-hidden="true" />
+      </summary>
 
       <div className="flex flex-wrap gap-2">
         {checks.map(check => {
@@ -580,7 +580,7 @@ export function AgentCheckStrip({
           </div>
         );
       })()}
-    </div>
+    </details>
   );
 }
 

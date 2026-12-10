@@ -3,7 +3,7 @@ import type { Requirements } from "../schemas/plan";
 
 const units = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
 const tens = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
-const scales: Record<string, number> = {thousand: 1_000, lakh: 100_000, lakhs: 100_000, million: 1_000_000, crore: 10_000_000, crores: 10_000_000};
+const scales: Record<string, number> = {thousand: 1_000, hazaar: 1_000, hazar: 1_000, "हजार": 1_000, "हज़ार": 1_000, lakh: 100_000, lakhs: 100_000, million: 1_000_000, crore: 10_000_000, crores: 10_000_000};
 const months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const ordinals = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth",
   "tenth", "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth"];
@@ -73,6 +73,15 @@ export function spokenAmount(value: string) {
   return toMinor(String(number));
 }
 
+export function spokenBudgetAnswer(value: string) {
+  const text = value.trim()
+    .replace(/^(?:set (?:the )?(?:total )?budget to|(?:total )?budget (?:is|of|to)|make it|use|up to|at most)\s+/i, "")
+    .replace(/[.!?]$/, "")
+    .replace(/[०-९]/g, digit => String("०१२३४५६७८९".indexOf(digit)))
+    .replace(/(?:\b(?:rupaye?|rs)\.?\b|रुपये|रुपए|रुपया)/gi, "");
+  return spokenAmount(text);
+}
+
 export function spokenType(value: string): Requirements["type"] | undefined {
   return eventTypes.find(type => new RegExp(`\\b${type.toLowerCase()}\\b`, "i").test(value))
     ?? (/\b(corporate|company)\b/i.test(value) ? "Corporate event" : undefined)
@@ -85,7 +94,7 @@ export function starterDetails(phrase: string): Partial<Requirements> {
     phrase.match(/\bon\s+(.+?)(?=\s+(?:for|with|budget|and)\b|$)/i)?.[1];
   const guestPhrase = phrase.match(/\b(?:for|with)\s+([\w ,.-]+?)\s+(?:guests|people|participants)\b/i)?.[1] ??
     phrase.match(/\b([\d,]+)\s+(?:guests|people|participants)\b/i)?.[1];
-  const reverseBudget = phrase.match(/(?:₹\s*)?([\d,]+(?:\.\d{1,2})?)\s*(?:rs\.?|rupees?|inr)?\s*(?:total\s+)?budget\b/i)?.[1];
+  const reverseBudget = phrase.match(/(?:₹\s*)?([\d,]+(?:\.\d{1,2})?(?:\s*(?:k|m|thousand|lakh|lakhs))?)\s*(?:rs\.?|rupees?|inr)?\s*(?:total\s+)?budget\b/i)?.[1];
   const budgetPhrase = reverseBudget ?? phrase.match(/\b(?:budget(?: of| is| at)?|under|spend)\s+([₹$€£\w, .-]+?)(?=\s+(?:for|with|on|in)\b|[!?;]|$)/i)?.[1]?.replace(/\.$/, "");
   const count = guestPhrase ? spokenNumber(guestPhrase) : NaN;
   const budget = budgetPhrase ? spokenAmount(budgetPhrase) : NaN;

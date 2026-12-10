@@ -66,6 +66,7 @@ export type PendingConfirmation = {
   guardrailChecks?: GuardrailCheck[];
   clarificationChoices?: string[];
   clarificationField?: ClarificationField;
+  budgetReview?: {eventId: string; currentBudget: number; proposedBudget: number};
 };
 
 export type ExecutorRuntime = {
@@ -413,8 +414,8 @@ export async function executeToolCall(
     case "confirm_pending_action": {
       if (rt.pendingConfirmation) {
         const pending = rt.pendingConfirmation;
-        rt.setPendingConfirmation(undefined);
         if (call.args.decision === "cancel") {
+          rt.setPendingConfirmation(undefined);
           steps.push("Cancelled pending confirmation");
           return {
             ok: true,
@@ -428,6 +429,44 @@ export async function executeToolCall(
             }),
           };
         }
+        if (pending.budgetReview && pending.toolCall.name === "replan_event") {
+          const {eventId, currentBudget, proposedBudget} = pending.budgetReview;
+          if (current?.id !== eventId || current.plan.requirements.budget !== currentBudget) {
+            rt.setPendingConfirmation(undefined);
+            return {ok: false, status: "failed", steps, reply: "The active budget changed. What total should I use for this plan?"};
+          }
+          const approved = call.args.budget === undefined ? NaN : Math.round(call.args.budget * 100);
+          if (!Number.isSafeInteger(approved) || approved <= 0 || approved > proposedBudget) {
+            const cap = money(proposedBudget, current.plan.requirements.currency);
+            return {
+              ok: true,
+              status: "awaiting-confirmation",
+              awaitingConfirmation: true,
+              steps,
+              reply: sayInLanguage(lang, {
+                en: `What total budget up to ${cap} should I use?`,
+                hinglish: `${cap} tak aapka total budget kitna hona chahiye?`,
+                hi: `${cap} तक आपका कुल बजट कितना होना चाहिए?`,
+              }),
+            };
+          }
+          const recorded = current.expenses.reduce((sum, expense) => sum + expense.amount, 0);
+          if (approved < recorded) {
+            return {
+              ok: true,
+              status: "awaiting-confirmation",
+              awaitingConfirmation: true,
+              steps,
+              reply: `You’ve recorded ${money(recorded, current.plan.requirements.currency)} in spending—what total will cover that?`,
+            };
+          }
+          rt.setPendingConfirmation(undefined);
+          return executeToolCall({
+            name: "replan_event",
+            args: {...pending.toolCall.args, budget: approved / 100, isBudgetPercentageChange: undefined, confirmed: true},
+          }, lang, rt);
+        }
+        rt.setPendingConfirmation(undefined);
         const confirmedCall = {...pending.toolCall, args: {...pending.toolCall.args, confirmed: true}} as ParsedToolCall;
         return executeToolCall(confirmedCall, lang, rt);
       }
@@ -507,16 +546,14 @@ export async function executeToolCall(
     case "navigate_to_page": {
       const {target, eventName} = call.args;
       if (target === "example") {
-        steps.push("Opening recorded live example run");
-        rt.navigateRoute("/example");
         return {
-          ok: true,
-          status: "completed",
+          ok: false,
+          status: "failed",
           steps,
           reply: sayInLanguage(lang, {
-            en: "Opened the recorded Signal & Spark Hackathon example run.",
-            hinglish: "Example planning run khol diya hai.",
-            hi: "उदाहरण प्लानिंग रन खोल दिया गया है।",
+            en: "Start a new plan or open one of your saved events.",
+            hinglish: "Naya plan banayein ya saved event kholein.",
+            hi: "नया प्लान शुरू करें या अपना सहेजा हुआ इवेंट खोलें।",
           }),
         };
       }
@@ -1931,6 +1968,22 @@ export async function executeToolCall(
       }
 
       const effectiveBudget = targetBudgetMinor ?? baseBudgetMinor;
+      // A substantial increase needs an amount the user selects before we run the planner.
+      if (effectiveBudget > baseBudgetMinor && effectiveBudget >= Math.ceil(baseBudgetMinor * 1.25) && !call.args.confirmed) {
+        const before = money(baseBudgetMinor, currency);
+        const after = money(effectiveBudget, currency);
+        const reply = sayInLanguage(lang, {
+          en: `Your budget is ${before} and the request would raise it to ${after}—what total are you comfortable with?`,
+          hinglish: `Abhi budget ${before} hai aur request se ${after} ho jayega—aap kitna total budget rakhna chahenge?`,
+          hi: `अभी बजट ${before} है और इससे ${after} हो जाएगा—आप कितना कुल बजट रखना चाहेंगे?`,
+        });
+        rt.setPendingConfirmation({
+          message: reply,
+          toolCall: call,
+          budgetReview: {eventId: current.id, currentBudget: baseBudgetMinor, proposedBudget: effectiveBudget},
+        });
+        return {ok: true, status: "awaiting-confirmation", awaitingConfirmation: true, steps, reply};
+      }
       const effectiveGuests = call.args.guests ?? current.plan.requirements.guests;
       const totalSpent = current.expenses.reduce((sum, e) => sum + e.amount, 0);
       const lockedScheduleCount = current.plan.schedule.items.filter(i => i.locked).length;
@@ -2007,9 +2060,9 @@ export async function executeToolCall(
         after: `${proposal.requirements.guests} guests · ${money(proposal.requirements.budget, currency)}`,
         guardrailChecks: [...replanChecks, ...warnings],
         reply: sayInLanguage(lang, {
-          en: `Replan proposal is ready (${proposal.requirements.guests} guests, ${money(proposal.requirements.budget, currency)}, status: ${proposal.status}). Completed tasks, locked commitments, and expenses are preserved. Say "accept changes" or "cancel".`,
-          hinglish: `Naya proposal taiyar hai (${proposal.requirements.guests} guests, ${money(proposal.requirements.budget, currency)}). Completed tasks aur expenses safe hain. Apply karne ke liye "accept changes" ya "cancel" bolein.`,
-          hi: `नया प्रस्ताव तैयार है (${proposal.requirements.guests} मेहमान, ${money(proposal.requirements.budget, currency)})। पूर्ण कार्य और खर्च सुरक्षित रखे गए हैं। लागू करने के लिए "accept changes" या "cancel" बोलें।`,
+          en: `Review the ${money(proposal.requirements.budget, currency)} plan for ${proposal.requirements.guests} guests before applying it.`,
+          hinglish: `${proposal.requirements.guests} guests ke liye ${money(proposal.requirements.budget, currency)} ka plan apply karne se pehle review karein.`,
+          hi: `${proposal.requirements.guests} मेहमानों का ${money(proposal.requirements.budget, currency)} का प्रस्ताव लागू करने से पहले देखें।`,
         }),
       };
     }

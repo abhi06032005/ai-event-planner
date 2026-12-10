@@ -173,7 +173,9 @@ describe("Multi-agent orchestration", () => {
     previous.checklist.items[0].completed = true;
     const requirements = {...birthday, guests: 150};
     const request: Replan = {previous, changes: {guests: 150}, expenses: [], request: "", today};
-    const {model, calls} = fake(fixture(requirements), {replanSections: ["budget", "schedule"]});
+    const modelOutput = fixture(requirements);
+    modelOutput.requirements.budget = birthday.budget * 2.5;
+    const {model, calls} = fake(modelOutput, {replanSections: ["budget", "schedule"]});
     const plan = await runPlanner(model, {requirements: birthday, today, replan: request}, () => undefined, signal());
     expect(plan.requirements.budget).toBe(birthday.budget);
     expect(plan.schedule.items[1].capacity).toBe(150);

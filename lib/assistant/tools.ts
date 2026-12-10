@@ -121,6 +121,7 @@ export const ToolSchemas = {
   }),
   confirm_pending_action: z.object({
     decision: z.enum(["confirm", "cancel"]),
+    budget: z.number().finite().optional(),
   }),
 } as const;
 
@@ -440,5 +441,8 @@ export function validateToolCall(name: string, rawArgs: unknown): ParsedToolCall
   const typedName = name as ToolName;
   const parsed = ToolSchemas[typedName].safeParse(rawArgs ?? {});
   if (!parsed.success) return null;
+  if (typedName === "update_budget" || typedName === "replan_event") {
+    return {name: typedName, args: {...parsed.data, confirmed: undefined}} as ParsedToolCall;
+  }
   return {name: typedName, args: parsed.data} as ParsedToolCall;
 }

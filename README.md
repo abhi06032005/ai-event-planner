@@ -4,7 +4,6 @@ EventPilot AI is a multi-agent event planning workspace that converts user requi
 
 **Live project:** https://ai-event-planner-three.vercel.app/
 
-Explore a captured live run without an API key on the `/example` route: https://ai-event-planner-three.vercel.app/example
 
 ---
 
@@ -102,7 +101,7 @@ npm run db:setup
 npm run dev
 ```
 
-Open `http://localhost:3000` (or `http://localhost:3000/example` for the static live-run showcase).
+Open `http://localhost:3000`.
 
 | Variable | Purpose |
 | --- | --- |

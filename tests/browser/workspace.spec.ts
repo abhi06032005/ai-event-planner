@@ -15,6 +15,26 @@ async function seed(page: Page, events: unknown[]) {
     expect(response.ok()).toBeTruthy();
   }
 }
+async function stubMicrophone(page: Page) {
+  await page.addInitScript(() => {
+    class Recorder {
+      static isTypeSupported() {return true;}
+      mimeType = "audio/webm";
+      state = "inactive";
+      ondataavailable?: (event: {data: Blob}) => void;
+      onstop?: () => void;
+      start() {this.state = "recording";}
+      stop() {
+        this.state = "inactive";
+        this.ondataavailable?.({data: new Blob(["fixture audio"], {type: this.mimeType})});
+        this.onstop?.();
+      }
+    }
+    Object.defineProperty(window, "MediaRecorder", {value: Recorder});
+    Object.defineProperty(navigator.mediaDevices, "getUserMedia", {value: async () => ({getTracks: () => [{stop() {}}]})});
+  });
+}
+
 test.beforeEach(async ({page}, info) => {
   if (!info.title.startsWith("username and password") && !info.title.startsWith("anonymous access")) await register(page);
 });
@@ -34,19 +54,12 @@ test("desktop planning, event edits, replan, export and local persistence", asyn
   });
   await page.goto("/");
   await expect(page.getByText("Database connected")).toHaveCount(0);
-  const crewImages = page.locator(".crew-member img");
-  await expect(crewImages).toHaveCount(3);
-  for (let i = 0; i < 3; i++) {
-    await expect(crewImages.nth(i)).toHaveJSProperty("complete", true);
-    expect(await crewImages.nth(i).evaluate(el => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
-  }
   await page.screenshot({path: "test-results/desktop.png", fullPage: true, caret: "initial"});
   await page.getByText("Use the event form").click();
-  await page.getByRole("button", {name: "Sample: Hackathon"}).click();
-  await expect(page.getByLabel("Event type")).toHaveValue("Hackathon");
-  await expect(page.getByLabel("Budget amount")).toHaveValue("65000");
-  await page.getByRole("button", {name: "Sample: Birthday"}).click();
-  await expect(page.getByLabel("Event type")).toHaveValue("Birthday");
+  await expect(page.getByLabel("Budget amount")).toHaveValue("");
+  await page.getByLabel("Event type").selectOption("Hackathon");
+  await expect(page.getByLabel("Hackathon details")).toBeVisible();
+  await page.getByLabel("Event type").selectOption("Birthday");
   await expect(page.getByLabel("Hackathon details")).toHaveCount(0);
   await page.getByLabel("Event type").selectOption("");
   await page.getByRole("button", {name: "Generate Event Plan"}).click();
@@ -94,7 +107,7 @@ test("desktop planning, event edits, replan, export and local persistence", asyn
   await page.getByRole("button", {name: "Accept Changes"}).click();
   await expect(page.locator(".stat").getByText("150", {exact: true})).toBeVisible();
   await expect(page.getByText("1/1", {exact: true})).toBeVisible();
-  await expect(page.locator(".voice-reply")).toContainText("Your updated plan is saved.");
+  await expect(page.getByText("Your updated plan is saved.", {exact: true})).toBeVisible();
   await page.screenshot({path: "test-results/dashboard.png", fullPage: true});
   const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", {name: "JSON", exact: true}).click()]);
   expect(download.suggestedFilename()).toMatch(/Garden-Birthday.*json/);
@@ -164,7 +177,7 @@ test("interactive draft, voice plan generation, reload and session isolation", a
         mode: "tools",
         language: "en",
         provider: "groq",
-        toolCalls: [{name: "create_event", args: {type: "Birthday", guests: 100}}],
+        toolCalls: [{name: "create_event", args: {type: "Birthday", guests: 100, budget: 50000}}],
       }});
       return;
     }
@@ -187,19 +200,14 @@ test("interactive draft, voice plan generation, reload and session isolation", a
     return route.fulfill({contentType: "application/x-ndjson", body: stream.map(event => JSON.stringify(event)).join("\n") + "\n"});
   });
   await page.goto("/");
-  const crew = page.getByRole("region", {name: "Meet the crew"});
-  await expect(crew.getByRole("button")).toHaveCount(3);
-  await crew.getByRole("button", {name: /Workhorse/}).click();
-  await expect(page.locator(".voice-reply")).toContainText("Workhorse here!");
-  await expect(page.getByRole("region", {name: "Voice assistant"})).toHaveAttribute("data-agent", "workhorse");
-
-  await page.getByRole("textbox", {name: "Voice command"}).fill("Plan a birthday for 100 guests");
+  await page.getByRole("textbox", {name: "Voice command"}).fill("Plan a birthday for 100 guests with a 20k budget");
   await page.getByRole("button", {name: "Send command"}).click();
   await expect(page.getByRole("region", {name: "Interactive plan details"})).toBeVisible();
   await page.getByRole("button", {name: "Tomorrow"}).click();
-  await page.getByRole("button", {name: "₹50,000"}).click();
+  await expect(page.getByLabel("Captured details")).toContainText("₹20,000");
   await page.getByRole("button", {name: "Generate plan"}).click();
   await expect(page.getByRole("heading", {name: "Birthday"})).toBeVisible();
+  await expect(page.locator('[data-highlight-id="stat-budget"]')).toContainText("₹20,000");
 
   await page.getByRole("textbox", {name: "Voice command"}).fill("complete task confirm menu");
   await page.getByRole("button", {name: "Send command"}).click();
@@ -217,23 +225,7 @@ test("interactive draft, voice plan generation, reload and session isolation", a
 });
 
 test("unified Whisper voice button records audio, transcribes via /api/voice, and opens interactive plan details", async ({page}) => {
-  await page.addInitScript(() => {
-    class Recorder {
-      static isTypeSupported() {return true;}
-      mimeType = "audio/webm";
-      state = "inactive";
-      ondataavailable?: (event: {data: Blob}) => void;
-      onstop?: () => void;
-      start() {this.state = "recording";}
-      stop() {
-        this.state = "inactive";
-        this.ondataavailable?.({data: new Blob(["fixture audio"], {type: this.mimeType})});
-        this.onstop?.();
-      }
-    }
-    Object.defineProperty(window, "MediaRecorder", {value: Recorder});
-    Object.defineProperty(navigator.mediaDevices, "getUserMedia", {value: async () => ({getTracks: () => [{stop() {}}]})});
-  });
+  await stubMicrophone(page);
   await page.route("**/api/voice", async route => {
     expect(route.request().headers()["content-type"]).toBe("audio/webm");
     await route.fulfill({json: {transcript: "Plan a birthday"}});
@@ -248,19 +240,55 @@ test("unified Whisper voice button records audio, transcribes via /api/voice, an
   });
   await page.goto("/");
   await page.getByRole("button", {name: "Start speaking"}).click();
-  await expect(page.locator(".hero-waveform")).toBeVisible();
+  await expect(page.getByRole("region", {name: "Voice assistant"}).getByRole("status")).toContainText("Listening");
   await page.getByRole("button", {name: "Turn microphone off"}).click();
   await expect(page.getByRole("region", {name: "Interactive plan details"})).toBeVisible();
   await expect(page.locator("#draft-type")).toHaveValue("Birthday");
 });
 
-test("read-only /example showcase renders verified approved run", async ({page}) => {
-  await page.goto("/example");
-  await expect(page.getByRole("heading", {name: "Signal & Spark Hackathon"})).toBeVisible();
-  await expect(page.getByText("Approved", {exact: true})).toBeVisible();
-  await expect(page.getByText("₹65,000", {exact: true})).toBeVisible();
-  await page.getByText(/Agent execution details/).click();
-  await expect(page.getByRole("log", {name: "Agent activity"})).toContainText("The audit and deterministic checks passed.");
+test("voice and chat negotiate a budget before generating a revision", async ({page}) => {
+  await stubMicrophone(page);
+  const initial = fixture({...birthday, guests: 40, budget: 2_000_000});
+  await seed(page, [{id: "negotiated-budget", name: "Budget Review", plan: initial, versions: [], expenses: []}]);
+  await page.route("**/api/assistant", route => route.fulfill({json: {
+    mode: "tools", language: "en", provider: "groq",
+    toolCalls: [{name: "replan_event", args: {budget: 50000, request: "Raise the budget", confirmed: true}}],
+  }}));
+  await page.route("**/api/voice", route => route.fulfill({json: {transcript: "make it twenty two thousand"}}));
+  const budgets: number[] = [];
+  await page.route("**/api/plan", route => {
+    const {previous, changes} = route.request().postDataJSON();
+    budgets.push(changes.budget);
+    const next = fixture({...previous.requirements, ...changes});
+    next.version = previous.version + 1;
+    return route.fulfill({contentType: "application/x-ndjson", body: JSON.stringify({type: "result", plan: next}) + "\n"});
+  });
+  await page.goto("/");
+  await page.getByRole("navigation", {name: "Workspace"}).getByRole("button", {name: /Saved events/}).click();
+  await page.getByRole("button", {name: /Budget Review/}).click();
+  const chat = page.getByRole("region", {name: "Voice assistant"});
+  await chat.getByText("Options", {exact: true}).click();
+  await chat.getByRole("button", {name: "Mute spoken replies"}).click();
+  await chat.getByRole("textbox", {name: "Voice command"}).fill("Raise the total to 50k");
+  await chat.getByRole("button", {name: "Send command"}).click();
+  await expect(chat.getByRole("region", {name: "Budget limit"})).toBeVisible();
+  expect(budgets).toEqual([]);
+  await expect(page.locator('[data-highlight-id="stat-budget"]')).toContainText("₹20,000");
+  await chat.getByRole("textbox", {name: "Voice command"}).fill("yes");
+  await chat.getByRole("button", {name: "Send command"}).click();
+  await expect(chat.getByRole("log")).toContainText("What total budget up to ₹50,000 should I use?");
+  expect(budgets).toEqual([]);
+  await page.setViewportSize({width: 390, height: 844});
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await chat.getByRole("button", {name: "Voice update"}).click();
+  await chat.getByRole("button", {name: "Turn microphone off"}).click();
+  await expect(page.getByRole("heading", {name: "Review proposed changes"})).toBeVisible();
+  expect(budgets).toEqual([2_200_000]);
+  await page.getByRole("button", {name: "Accept changes", exact: true}).click();
+  await page.getByRole("navigation", {name: "Plan sections"}).getByRole("button", {name: "Overview", exact: true}).click();
+  await expect(page.locator('[data-highlight-id="stat-budget"]')).toContainText("₹22,000");
+  await page.reload();
+  await expect(page.locator('[data-highlight-id="stat-budget"]')).toContainText("₹22,000");
 });
 
 test("unified voice update bar executes Hinglish budget redistribution, undo, and persists after reload", async ({page}) => {
@@ -308,7 +336,7 @@ test("unified voice update bar executes Hinglish budget redistribution, undo, an
   const input = page.getByRole("textbox", {name: "Voice command"});
   await input.fill("Food ka budget 5000 badhao aur decoration ka kam karo");
   await page.getByRole("button", {name: "Send command"}).click();
-  await expect(page.locator(".inline-tool-pill")).toContainText("Redistributing budget");
+  await expect(page.getByRole("region", {name: "Change checks"}).getByText("View checks", {exact: true})).toBeVisible();
   await expect(page.locator('[data-highlight-id="budget-cat-food"]')).toContainText("₹35,000");
 
   await page.reload();
@@ -335,7 +363,9 @@ test("username and password accounts isolate saved events per user", async ({pag
   await register(page, alice);
 
   await page.getByText("Use the event form").click();
-  await page.getByRole("button", {name: "Sample: Birthday"}).click();
+  await page.getByLabel("Event type").selectOption("Birthday");
+  await page.getByLabel("Budget amount").fill("20000");
+  await page.getByLabel("Guest count").fill("40");
   await page.getByLabel("Event date").fill(birthday.date);
   await page.getByLabel("Event name").fill("Alice Birthday");
   await page.getByRole("button", {name: "Generate Event Plan"}).click();
@@ -372,7 +402,7 @@ test("anonymous access is rejected by the workspace and protected APIs", async (
   await expect(page.getByRole("heading", {name: "Welcome back"})).toBeVisible();
 });
 
-test("anonymous access shows interactive landing showcase with 390px zero overflow", async ({page}) => {
+test("anonymous access shows compact feature cards and no sample plans at 390px", async ({page}) => {
   const pageErrors: string[] = [];
   const consoleErrors: string[] = [];
   page.on("pageerror", err => pageErrors.push(err.message));
@@ -391,27 +421,14 @@ test("anonymous access shows interactive landing showcase with 390px zero overfl
   await page.getByRole("button", {name: "Hide password"}).click();
   await expect(password).toHaveAttribute("type", "password");
 
-  const showcase = page.getByRole("region", {name: "EventPilot AI product tour and guide"});
-  await expect(showcase).toBeVisible();
-  await expect(showcase.getByRole("button", {name: "Pause tour"})).toBeHidden();
+  await expect(page.getByLabel("Planning features")).toContainText("Set a limit and log spending.");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-
-  await showcase.getByRole("button", {name: "Birthday party"}).click();
-  await expect(showcase.getByText("Garden Birthday Celebration")).toBeVisible();
-  await showcase.getByRole("tab", {name: /Step 01/}).focus();
-  await page.keyboard.press("ArrowRight");
-  const buildStep = showcase.getByRole("tab", {name: /Step 02/});
-  await expect(buildStep).toBeFocused();
-  await expect(buildStep).toHaveAttribute("aria-selected", "true");
-  await showcase.locator('.lp-agent-pills [data-lp-agent="workhorse"]').click();
-  await expect(showcase.locator(".lp-agent-spotlight")).toContainText("Workhorse");
-  await showcase.getByRole("button", {name: "Preview verified run"}).click();
-  await expect(showcase.getByLabel("Signal and Spark verified snapshot preview")).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-
   await register(page);
-  const homeShowcase = page.getByRole("region", {name: "EventPilot AI product tour and guide"});
-  await expect(homeShowcase.getByRole("button", {name: "Launch this brief"})).toBeVisible();
+  await expect(page.getByRole("heading", {name: "What are you planning?"})).toBeVisible();
+  await expect(page.getByRole("link", {name: "Live example"})).toHaveCount(0);
+  await expect(page.getByRole("group", {name: "Example prompts"})).toHaveCount(0);
+  await page.getByText("Use the event form").click();
+  await expect(page.getByLabel("Budget amount")).toHaveValue("");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 
   expect(pageErrors).toEqual([]);
@@ -474,26 +491,25 @@ test("Gemini pipeline progress, strict clarification UX, and quick-pick cards wo
   await page.getByRole("textbox", {name: "Voice command"}).fill("Plan a birthday");
   await page.getByRole("button", {name: "Send command"}).click();
 
-  await expect(page.locator(".voice-reply")).toContainText("what is the date, guest count and budget?");
+  await expect(page.getByRole("log", {name: "Planning conversation"})).toContainText("what is the date, guest count and budget?");
   const quickPick = page.getByLabel("Quick-pick answer");
-  await expect(quickPick).toContainText("Quick pick · Date");
-  await expect(page.getByRole("progressbar", {name: "Event brief progress"})).toHaveAttribute("aria-valuenow", "25");
+  await expect(quickPick).toContainText("When is the event?");
+  await expect(page.getByRole("progressbar", {name: "Event brief progress"})).toHaveJSProperty("value", 25);
 
   await page.setViewportSize({width: 390, height: 844});
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await page.setViewportSize({width: 1280, height: 800});
 
   await quickPick.getByRole("button", {name: "Tomorrow"}).click();
-  await expect(quickPick).toContainText("Quick pick · Guests");
+  await expect(quickPick).toContainText("How many guests?");
   await quickPick.getByRole("button", {name: "100 guests"}).click();
-  await expect(quickPick).toContainText("Quick pick · Budget");
+  await expect(quickPick).toContainText("What’s the budget?");
   await page.locator("#quick-pick-input").fill("60000");
-  await expect(quickPick).toContainText("Brief complete · Ready to launch");
+  await expect(quickPick).toContainText("Your brief is ready");
 
   await quickPick.getByRole("button", {name: "Generate plan"}).click();
-  await expect(page.locator(".pipeline-ribbon")).toBeVisible();
-  await expect(page.locator(".pipeline-node")).toHaveCount(3);
   await expect(page.getByRole("progressbar", {name: "Plan generation progress"})).toBeVisible();
+  await expect(page.getByText("Live draft and agent activity", {exact: true})).toBeVisible();
 
   releasePlan();
   await expect(page.getByRole("heading", {name: "Birthday"})).toBeVisible();
@@ -524,6 +540,9 @@ test("Gemini pipeline progress, strict clarification UX, and quick-pick cards wo
   await expect(heroClarification.getByRole("button", {name: "Confirm menu"})).toBeVisible();
   await heroClarification.getByRole("button", {name: "Confirm venue"}).click();
   await expect(page.getByRole("checkbox", {name: "Complete Confirm venue"})).toBeChecked();
+  await page.getByRole("button", {name: "New plan", exact: true}).click();
+  await expect(page.getByRole("heading", {name: "What are you planning?"})).toBeVisible();
+  await expect(page.getByRole("log", {name: "Planning conversation"})).toHaveCount(0);
 });
 
 test("interactive guardrail check popups, confirmation modal, and 390px mobile checks work safely", async ({page}) => {
@@ -570,6 +589,13 @@ test("interactive guardrail check popups, confirmation modal, and 390px mobile c
       }});
       return;
     }
+    if (msg.includes("safe transfer")) {
+      await route.fulfill({json: {
+        mode: "tools", language: "en", provider: "groq",
+        toolCalls: [{name: "redistribute_budget", args: {fromCategory: "food", toCategory: "decoration", amount: 1000}}],
+      }});
+      return;
+    }
     await route.fulfill({json: {
       mode: "tools", language: "en", provider: "groq",
       toolCalls: [{name: "redistribute_budget", args: {fromCategory: "decoration", toCategory: "food", amount: 20000}}],
@@ -586,45 +612,47 @@ test("interactive guardrail check popups, confirmation modal, and 390px mobile c
   await command.fill("overdraw decoration");
   await page.getByRole("button", {name: "Send command"}).click();
 
-  const guardrailStrip = page.getByRole("region", {name: "Guardrail verification checks"});
-  await expect(guardrailStrip).toContainText("1 guardrail blocked");
-  const detailsPopover = page.getByRole("region", {name: "Guardrail verification details"});
-  await expect(detailsPopover).toBeVisible();
-  await expect(detailsPopover).toContainText("Decoration only has ₹20,000");
+  const guardrailStrip = page.getByRole("region", {name: "Change checks"});
+  const blocked = guardrailStrip.getByText("Change blocked", {exact: true});
+  await expect(blocked).toBeVisible();
+  const checkDetails = guardrailStrip.getByLabel("Check details");
+  await expect(checkDetails).toBeVisible();
+  await expect(checkDetails).toContainText("Decoration only has ₹20,000");
 
   await page.setViewportSize({width: 390, height: 844});
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await page.setViewportSize({width: 1280, height: 800});
 
-  await detailsPopover.getByRole("button", {name: "Collapse verification details"}).click();
-  await expect(detailsPopover).toHaveCount(0);
-  await guardrailStrip.getByRole("button", {name: "Source category funds"}).click();
-  await expect(detailsPopover).toBeVisible();
-  await guardrailStrip.getByRole("button", {name: "Dismiss guardrail checks"}).click();
+  await blocked.click();
+  await expect(checkDetails).toBeHidden();
+  await blocked.click();
+  await expect(checkDetails).toBeVisible();
+  await guardrailStrip.getByRole("button", {name: "Dismiss change checks"}).click();
   await expect(guardrailStrip).toHaveCount(0);
 
   // 2. Locked item protection blocks deletion
   await command.fill("delete locked photographer");
   await page.getByRole("button", {name: "Send command"}).click();
-  await expect(page.getByRole("region", {name: "Guardrail verification details"})).toContainText("locked and protected from deletion");
+  await expect(checkDetails).toContainText("locked and protected from deletion");
 
   // 3. Soft-warning action opens Guardrail check confirmation dialog with Before/After impact
   await command.fill("deplete decoration");
   await page.getByRole("button", {name: "Send command"}).click();
 
-  const modal = page.getByRole("dialog", {name: "Guardrail check confirmation"});
+  const modal = page.getByRole("dialog", {name: "Review changes"});
   await expect(modal).toBeVisible();
   await expect(modal).toContainText("Before");
   await expect(modal).toContainText("Food: ₹30,000 · Decoration: ₹20,000");
   await expect(modal).toContainText("After");
   await expect(modal).toContainText("Food: ₹50,000 · Decoration: ₹0");
-  await expect(modal.getByLabel("Guardrail check results")).toContainText("Category depletion");
+  await expect(modal.getByLabel("Warnings")).toContainText("Category depletion");
+  await expect(modal.getByRole("button", {name: "Cancel", exact: true})).toBeFocused();
 
   await page.setViewportSize({width: 390, height: 844});
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await page.setViewportSize({width: 1280, height: 800});
 
-  await modal.getByRole("button", {name: "Cancel", exact: true}).click();
+  await page.keyboard.press("Escape");
   await expect(modal).toHaveCount(0);
   await page.getByRole("button", {name: "Budget", exact: true}).click();
   await expect(page.locator('[data-highlight-id="budget-cat-food"]')).toContainText("₹30,000");
@@ -640,6 +668,14 @@ test("interactive guardrail check popups, confirmation modal, and 390px mobile c
   await page.reload();
   await page.getByRole("button", {name: "Budget", exact: true}).click();
   await expect(page.locator('[data-highlight-id="budget-cat-food"]')).toContainText("₹50,000");
+
+  await command.fill("safe transfer");
+  await page.getByRole("button", {name: "Send command"}).click();
+  const viewChecks = guardrailStrip.getByText("View checks", {exact: true});
+  await expect(viewChecks).toBeVisible();
+  await expect(checkDetails).toBeHidden();
+  await viewChecks.click();
+  await expect(checkDetails).toContainText("Source category funds");
 });
 
 test("dashboard charts, overview analytics, agent check popups, and 390px tabs render without overflow", async ({page}) => {
@@ -685,6 +721,8 @@ test("dashboard charts, overview analytics, agent check popups, and 390px tabs r
   await page.getByRole("button", {name: /Garden Birthday/}).click();
 
   // Overview analytics strip + Recharts + phase toggle + checklist ring
+  await expect(page.getByLabel("Overview analytics")).toHaveCount(0);
+  await page.getByText("Plan analytics", {exact: true}).click();
   const analytics = page.getByLabel("Overview analytics");
   await expect(analytics).toBeVisible();
   await expect(analytics.locator(".recharts-wrapper svg").first()).toBeVisible();
@@ -692,8 +730,15 @@ test("dashboard charts, overview analytics, agent check popups, and 390px tabs r
   await analytics.getByRole("button", {name: "Cleanup (1)"}).click();
   await expect(analytics).toContainText("Venue reset");
 
+  const quickTask = page.getByRole("region", {name: "Quick checklist"}).getByRole("checkbox", {name: "Complete Test stage lights"});
+  await quickTask.check();
+  await expect(page.locator('[data-highlight-id="stat-tasks"]')).toContainText("2/3");
+  await quickTask.uncheck();
+
   // Overview AgentCheckStrip interactive popup & tab jump
-  const overviewChecks = page.getByLabel("Multi-agent verification & checks");
+  const overviewChecks = page.getByLabel("Plan checks");
+  await expect(overviewChecks.getByRole("button", {name: /Budget Balance/})).toBeHidden();
+  await overviewChecks.getByText("Plan checks", {exact: true}).click();
   await overviewChecks.getByRole("button", {name: /Budget Balance/}).click();
   const budgetDetails = overviewChecks.getByRole("region", {name: "Budget Balance details"});
   await expect(budgetDetails).toBeVisible();
@@ -717,6 +762,7 @@ test("dashboard charts, overview analytics, agent check popups, and 390px tabs r
   // Schedule tab: Room Exclusivity check popup + Escape close + phase filters
   await page.getByRole("button", {name: "Schedule", exact: true}).click();
   const scheduleChecks = page.getByLabel("Schedule verification checks");
+  await scheduleChecks.getByText("Schedule verification checks", {exact: true}).click();
   await scheduleChecks.getByRole("button", {name: /Room Exclusivity/}).click();
   await expect(scheduleChecks.getByRole("region", {name: "Room Exclusivity details"})).toContainText("Zero exclusive room conflicts");
   await page.keyboard.press("Escape");
@@ -735,7 +781,9 @@ test("dashboard charts, overview analytics, agent check popups, and 390px tabs r
   for (const tabName of ["Overview", "Budget", "Schedule", "Checklist", "Risks & audit"] as const) {
     await page.getByRole("navigation", {name: "Plan sections"}).getByRole("button", {name: tabName, exact: true}).click();
     if (tabName === "Overview") {
-      await page.getByLabel("Multi-agent verification & checks").getByRole("button", {name: /Audit Status/}).click();
+      const checks = page.getByLabel("Plan checks");
+      await checks.getByText("Plan checks", {exact: true}).click();
+      await checks.getByRole("button", {name: /Audit Status/}).click();
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   }
